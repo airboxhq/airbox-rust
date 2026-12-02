@@ -9,11 +9,9 @@
 //!
 //! let data = client
 //!     .messages()
-//!     .send(SendMessage {
+//!     .send_text(SendText {
 //!         to: "+77011234567".into(),
-//!         channel: "whatsapp".into(),
-//!         kind: "text".into(),
-//!         text: Text { body: "Your order is ready".into() },
+//!         body: "Your order is ready".into(),
 //!         ..Default::default()
 //!     })
 //!     .idempotency_key("order-1042")
@@ -27,18 +25,23 @@
 use std::future::{Future, IntoFuture};
 use std::pin::Pin;
 
-use serde_json::Value;
+use serde::de::DeserializeOwned;
+use serde_json::{json, Map, Value};
 
 pub mod models;
 
-pub use models::SendMessage;
+use models::{
+    Channel, Consent, Inbound, InboundMessage, Media, SendAudio, SendImage, SendMessage,
+    SendTemplate, SendText, SendVideo, SendVoice, Template, Upload,
+};
 
 /// The production API. `AIRBOX_BASE_URL` in the environment points the client elsewhere.
 pub const DEFAULT_BASE_URL: &str = "https://crm.fintelligence.kz/api/v1";
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The SDK's version, sent in the user agent.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The Airbox API client. Make it with your API key, then call its resources: `client.messages().send(...)`.
+/// The Airbox API client. Make it with your API key, then call its resources: `client.messages().send_text(...)`.
 #[derive(Clone, Debug)]
 pub struct Airbox {
     http: reqwest::Client,
@@ -46,10 +49,17 @@ pub struct Airbox {
     base_url: String,
 }
 
+enum Payload {
+    None,
+    Json(Value),
+    Multipart(reqwest::multipart::Form),
+}
+
 impl Airbox {
     /// A client for your API key. A test key sends to the simulator, a live key to your connected channels.
     pub fn new(api_key: impl Into<String>) -> Self {
-        let base_url = std::env::var("AIRBOX_BASE_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.to_string());
+        let base_url =
+            std::env::var("AIRBOX_BASE_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.to_string());
 
         Self::with_base_url(api_key, base_url)
     }
@@ -60,7 +70,11 @@ impl Airbox {
     }
 
     /// A client on your own `reqwest::Client`, for custom timeouts, proxies or certificates.
-    pub fn with_http_client(api_key: impl Into<String>, base_url: impl Into<String>, http: reqwest::Client) -> Self {
+    pub fn with_http_client(
+        api_key: impl Into<String>,
+        base_url: impl Into<String>,
+        http: reqwest::Client,
+    ) -> Self {
         Self {
             http,
             api_key: api_key.into(),
@@ -73,23 +87,55 @@ impl Airbox {
         Messages { client: self }
     }
 
-    async fn request(
+    /// Templates: list your approved templates and send one.
+    pub fn templates(&self) -> Templates<'_> {
+        Templates { client: self }
+    }
+
+    /// Media: upload a file to send by its id, and download one.
+    pub fn media(&self) -> MediaFiles<'_> {
+        MediaFiles { client: self }
+    }
+
+    /// Contacts: record a customer's consent to be written to.
+    pub fn contacts(&self) -> Contacts<'_> {
+        Contacts { client: self }
+    }
+
+    /// Channels: your channels with their status, limits and rules.
+    pub fn channels(&self) -> Channels<'_> {
+        Channels { client: self }
+    }
+
+    /// Test: write to your workspace as a customer. Only a test key may call it.
+    pub fn test(&self) -> TestCalls<'_> {
+        TestCalls { client: self }
+    }
+
+    /// Sends one request and returns the body of a success. A refusal becomes `Error::Api`.
+    async fn execute(
         &self,
         method: reqwest::Method,
         path: &str,
-        body: Option<&SendMessage>,
+        payload: Payload,
+        accept: &str,
         idempotency_key: Option<&str>,
-    ) -> Result<Value, Error> {
+    ) -> Result<Vec<u8>, Error> {
         let mut request = self
             .http
             .request(method, format!("{}{}", self.base_url, path))
             .bearer_auth(&self.api_key)
-            .header(reqwest::header::ACCEPT, "application/json")
-            .header(reqwest::header::USER_AGENT, format!("airbox-rust/{VERSION}"));
+            .header(reqwest::header::ACCEPT, accept)
+            .header(
+                reqwest::header::USER_AGENT,
+                format!("airbox-rust/{VERSION}"),
+            );
 
-        if let Some(body) = body {
-            request = request.json(body);
-        }
+        request = match payload {
+            Payload::None => request,
+            Payload::Json(body) => request.json(&body),
+            Payload::Multipart(form) => request.multipart(form),
+        };
 
         if let Some(key) = idempotency_key {
             request = request.header("Idempotency-Key", key);
@@ -97,15 +143,20 @@ impl Airbox {
 
         let response = request.send().await.map_err(Error::Http)?;
         let status = response.status();
-        let raw = response.text().await.map_err(Error::Http)?;
-        let data: Value = if raw.is_empty() { Value::Null } else { serde_json::from_str(&raw).unwrap_or(Value::Null) };
+        let raw = response.bytes().await.map_err(Error::Http)?;
 
         if status.is_success() {
-            return Ok(data);
+            return Ok(raw.to_vec());
         }
 
+        let data: Value = serde_json::from_slice(&raw).unwrap_or(Value::Null);
         let error = data.get("error");
-        let text = |name: &str| error.and_then(|e| e.get(name)).and_then(Value::as_str).map(str::to_string);
+        let text = |name: &str| {
+            error
+                .and_then(|e| e.get(name))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        };
 
         Err(Error::Api {
             status: status.as_u16(),
@@ -114,6 +165,72 @@ impl Airbox {
             request_id: text("request_id"),
         })
     }
+
+    async fn request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+        idempotency_key: Option<&str>,
+    ) -> Result<Value, Error> {
+        let payload = body.map_or(Payload::None, Payload::Json);
+        let raw = self
+            .execute(method, path, payload, "application/json", idempotency_key)
+            .await?;
+
+        Ok(if raw.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&raw).unwrap_or(Value::Null)
+        })
+    }
+
+    /// Like `request`, with the answer read into a typed model. Unknown keys are ignored.
+    async fn request_as<T: DeserializeOwned + Default>(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<T, Error> {
+        let data = self.request(method, path, body, None).await?;
+
+        Ok(serde_json::from_value(data).unwrap_or_default())
+    }
+}
+
+fn or_default(value: Option<String>, fallback: &str) -> String {
+    value
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+/// A path segment with everything but unreserved characters escaped, so `+77011234567` becomes `%2B77011234567`.
+fn encode_segment(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+
+    out
+}
+
+/// The content of an image, video, audio or voice message: a link or an uploaded file's id.
+fn media_content(url: Option<String>, media_id: Option<String>, caption: Option<String>) -> Value {
+    let mut content = Map::new();
+
+    for (key, value) in [("url", url), ("media_id", media_id), ("caption", caption)] {
+        if let Some(value) = value.filter(|v| !v.is_empty()) {
+            content.insert(key.to_string(), Value::String(value));
+        }
+    }
+
+    Value::Object(content)
 }
 
 /// Messages: send one to a customer on WhatsApp or Instagram, and read one back with its status.
@@ -122,23 +239,81 @@ pub struct Messages<'a> {
 }
 
 impl<'a> Messages<'a> {
+    fn queue(self, body: Value) -> SendRequest<'a> {
+        SendRequest {
+            client: self.client,
+            body,
+            idempotency_key: None,
+        }
+    }
+
+    fn typed(
+        self,
+        to: String,
+        channel: Option<String>,
+        kind: &str,
+        content: Value,
+    ) -> SendRequest<'a> {
+        self.queue(json!({ "to": to, "channel": or_default(channel, "auto"), "type": kind, kind: content }))
+    }
+
     /// Sends a text, a template, an image or a voice message. Await it, or add an idempotency key first.
     pub fn send(self, message: SendMessage) -> SendRequest<'a> {
-        SendRequest { client: self.client, message, idempotency_key: None }
+        self.queue(serde_json::to_value(&message).unwrap_or(Value::Null))
+    }
+
+    /// Sends a text. The channel defaults to `auto`, the one the customer last wrote on.
+    pub fn send_text(self, params: SendText) -> SendRequest<'a> {
+        self.typed(
+            params.to,
+            params.channel,
+            "text",
+            json!({ "body": params.body }),
+        )
+    }
+
+    /// Sends an image by `url` or `media_id`, with an optional caption.
+    pub fn send_image(self, params: SendImage) -> SendRequest<'a> {
+        let content = media_content(params.url, params.media_id, params.caption);
+
+        self.typed(params.to, params.channel, "image", content)
+    }
+
+    /// Sends a video by `url` or `media_id`, with an optional caption.
+    pub fn send_video(self, params: SendVideo) -> SendRequest<'a> {
+        let content = media_content(params.url, params.media_id, params.caption);
+
+        self.typed(params.to, params.channel, "video", content)
+    }
+
+    /// Sends an audio file by `url` or `media_id`.
+    pub fn send_audio(self, params: SendAudio) -> SendRequest<'a> {
+        let content = media_content(params.url, params.media_id, None);
+
+        self.typed(params.to, params.channel, "audio", content)
+    }
+
+    /// Sends a voice message by `url` or `media_id`.
+    pub fn send_voice(self, params: SendVoice) -> SendRequest<'a> {
+        let content = media_content(params.url, params.media_id, None);
+
+        self.typed(params.to, params.channel, "voice", content)
     }
 
     /// A message by its id, with its current status.
     pub async fn get(&self, id: &str) -> Result<Value, Error> {
         let path = format!("/messages/{}", id.replace('/', "%2F"));
 
-        self.client.request(reqwest::Method::GET, &path, None, None).await
+        self.client
+            .request(reqwest::Method::GET, &path, None, None)
+            .await
     }
 }
 
 /// A send waiting to be awaited.
 pub struct SendRequest<'a> {
     client: &'a Airbox,
-    message: SendMessage,
+    body: Value,
     idempotency_key: Option<String>,
 }
 
@@ -151,7 +326,12 @@ impl<'a> SendRequest<'a> {
 
     async fn run(self) -> Result<Value, Error> {
         self.client
-            .request(reqwest::Method::POST, "/messages", Some(&self.message), self.idempotency_key.as_deref())
+            .request(
+                reqwest::Method::POST,
+                "/messages",
+                Some(self.body),
+                self.idempotency_key.as_deref(),
+            )
             .await
     }
 }
@@ -165,11 +345,178 @@ impl<'a> IntoFuture for SendRequest<'a> {
     }
 }
 
+/// Templates: your approved WhatsApp templates.
+pub struct Templates<'a> {
+    client: &'a Airbox,
+}
+
+impl<'a> Templates<'a> {
+    /// The approved templates.
+    pub async fn list(&self) -> Result<Vec<Template>, Error> {
+        let data = self
+            .client
+            .request(reqwest::Method::GET, "/templates", None, None)
+            .await?;
+
+        Ok(
+            serde_json::from_value(data.get("data").cloned().unwrap_or(Value::Null))
+                .unwrap_or_default(),
+        )
+    }
+
+    /// Sends the template called `name`. The channel defaults to `whatsapp`.
+    pub fn send(self, name: &str, params: SendTemplate) -> SendRequest<'a> {
+        let mut template = json!({ "name": name, "language": params.language });
+
+        if let Some(parameters) = params.parameters {
+            template["parameters"] = serde_json::to_value(parameters).unwrap_or(Value::Null);
+        }
+
+        SendRequest {
+            client: self.client,
+            body: json!({
+                "to": params.to,
+                "channel": or_default(params.channel, "whatsapp"),
+                "type": "template",
+                "template": template,
+            }),
+            idempotency_key: None,
+        }
+    }
+}
+
+/// Media: files to send by their id.
+pub struct MediaFiles<'a> {
+    client: &'a Airbox,
+}
+
+impl MediaFiles<'_> {
+    /// Uploads a file. The channel defaults to `whatsapp`, the filename to `file`,
+    /// the content type to `application/octet-stream`.
+    pub async fn upload(&self, file: impl Into<Vec<u8>>, params: Upload) -> Result<Media, Error> {
+        let content_type = or_default(params.content_type, "application/octet-stream");
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            reqwest::header::CONTENT_TYPE,
+            reqwest::header::HeaderValue::from_str(&content_type).unwrap_or_else(|_| {
+                reqwest::header::HeaderValue::from_static("application/octet-stream")
+            }),
+        );
+        let part = reqwest::multipart::Part::bytes(file.into())
+            .file_name(or_default(params.filename, "file"))
+            .headers(headers);
+        let form = reqwest::multipart::Form::new()
+            .part("file", part)
+            .text("channel", or_default(params.channel, "whatsapp"));
+        let raw = self
+            .client
+            .execute(
+                reqwest::Method::POST,
+                "/media",
+                Payload::Multipart(form),
+                "application/json",
+                None,
+            )
+            .await?;
+
+        Ok(serde_json::from_slice(&raw).unwrap_or_default())
+    }
+
+    /// The bytes of the file with this id.
+    pub async fn download(&self, id: &str) -> Result<Vec<u8>, Error> {
+        let path = format!("/media/{}", encode_segment(id));
+
+        self.client
+            .execute(reqwest::Method::GET, &path, Payload::None, "*/*", None)
+            .await
+    }
+}
+
+/// Contacts: whether a customer agreed to be written to.
+pub struct Contacts<'a> {
+    client: &'a Airbox,
+}
+
+impl Contacts<'_> {
+    /// Records the customer's consent. `phone` is in E.164, such as `+77011234567`.
+    pub async fn grant_consent(&self, phone: &str) -> Result<Consent, Error> {
+        self.client
+            .request_as(reqwest::Method::POST, &consent_path(phone), None)
+            .await
+    }
+
+    /// Records that the customer withdrew consent.
+    pub async fn withdraw_consent(&self, phone: &str) -> Result<Consent, Error> {
+        self.client
+            .request_as(reqwest::Method::DELETE, &consent_path(phone), None)
+            .await
+    }
+}
+
+fn consent_path(phone: &str) -> String {
+    format!("/contacts/{}/consent", encode_segment(phone))
+}
+
+/// Channels: your channels with their status, limits and rules.
+pub struct Channels<'a> {
+    client: &'a Airbox,
+}
+
+impl Channels<'_> {
+    /// Every channel of the workspace.
+    pub async fn list(&self) -> Result<Vec<Channel>, Error> {
+        let data = self
+            .client
+            .request(reqwest::Method::GET, "/channels", None, None)
+            .await?;
+
+        Ok(
+            serde_json::from_value(data.get("data").cloned().unwrap_or(Value::Null))
+                .unwrap_or_default(),
+        )
+    }
+}
+
+/// Test: write to your workspace as a made-up customer.
+pub struct TestCalls<'a> {
+    client: &'a Airbox,
+}
+
+impl TestCalls<'_> {
+    /// Writes a message as a customer. Only a test key may call it, otherwise the API answers `test_key_required`.
+    pub async fn inbound(&self, params: Inbound) -> Result<InboundMessage, Error> {
+        let mut body = json!({ "from": params.from });
+
+        if !params.text.is_empty() || params.kind.as_deref().unwrap_or_default().is_empty() {
+            body["text"] = json!({ "body": params.text });
+        }
+
+        for (key, value) in [
+            ("name", params.name),
+            ("type", params.kind),
+            ("caption", params.caption),
+        ] {
+            if let Some(value) = value.filter(|v| !v.is_empty()) {
+                body[key] = Value::String(value);
+            }
+        }
+
+        self.client
+            .request_as(reqwest::Method::POST, "/test/inbound", Some(body))
+            .await
+    }
+}
+
 /// A request the API refused, or one that never reached it.
 #[derive(Debug)]
 pub enum Error {
     /// The API answered with an error: its own `code`, and the `request_id` to quote to support.
-    Api { status: u16, code: String, message: String, request_id: Option<String> },
+    Api {
+        status: u16,
+        code: String,
+        message: String,
+        request_id: Option<String>,
+    },
     /// The request never got an answer.
     Http(reqwest::Error),
 }
@@ -177,7 +524,12 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::Api { code, message, request_id: Some(id), .. } => write!(f, "{code}: {message} ({id})"),
+            Error::Api {
+                code,
+                message,
+                request_id: Some(id),
+                ..
+            } => write!(f, "{code}: {message} ({id})"),
             Error::Api { code, message, .. } => write!(f, "{code}: {message}"),
             Error::Http(error) => write!(f, "network_error: {error}"),
         }

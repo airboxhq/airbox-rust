@@ -11,7 +11,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             to: "+77011234567".into(),
             channel: "whatsapp".into(),
             kind: "text".into(),
-            text: Text { body: "Your order is ready".into() },
+            text: Text {
+                body: "Your order is ready".into(),
+            },
             ..Default::default()
         })
         .idempotency_key("order-1042")
@@ -19,7 +21,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("{data:#?}");
 
-    let message = client.messages().get(data["id"].as_str().unwrap_or_default()).await?;
+    let message = client
+        .messages()
+        .get(data["id"].as_str().unwrap_or_default())
+        .await?;
     println!("{}", message["status"]);
 
     Ok(())
