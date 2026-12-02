@@ -2,52 +2,149 @@
 
 WhatsApp and Instagram messages through one REST API, from Rust.
 
-> Early release (0.1.0): sending and reading messages. Media, templates, consent and channels come next.
-
 ## Install
 
 ```bash
 cargo add airboxhq tokio --features tokio/full
 ```
 
-## Send a message
+## Make the client
+
+```rust
+use airboxhq::Airbox;
+
+let client = Airbox::new(std::env::var("AIRBOX_API_KEY")?);
+```
+
+A test key sends to the simulator, so you can try every call before connecting a number. Set `AIRBOX_BASE_URL` or use `Airbox::with_base_url` to point at another API address. `Airbox::with_http_client` takes your own `reqwest::Client`.
+
+Every call is async and returns `Result<_, airboxhq::Error>`.
+
+## Messages
 
 ```rust
 use airboxhq::models::*;
-use airboxhq::Airbox;
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Airbox::new(std::env::var("AIRBOX_API_KEY")?);
+let data = client
+    .messages()
+    .send_text(SendText {
+        to: "+77011234567".into(),
+        body: "Your order is ready".into(),
+        ..Default::default()
+    })
+    .idempotency_key("order-1042")
+    .await?;
 
-    let data = client
-        .messages()
-        .send(SendMessage {
+let message = client.messages().get(data["id"].as_str().unwrap_or_default()).await?;
+```
+
+Without a channel, a message goes out on the channel the customer last wrote on (`auto`). Set `channel: Some("whatsapp".into())` to choose one.
+
+`send_image` and `send_video` take a `url` or a `media_id`, and an optional `caption`. `send_audio` and `send_voice` take a `url` or a `media_id`.
+
+```rust
+client
+    .messages()
+    .send_image(SendImage {
+        to: "+77011234567".into(),
+        url: Some("https://example.com/order.jpg".into()),
+        caption: Some("Your order".into()),
+        ..Default::default()
+    })
+    .await?;
+```
+
+Every send accepts `.idempotency_key(...)` before the `.await`. The same key never sends twice. `messages().send(SendMessage { .. })` still takes a full body as in 0.1.0.
+
+## Templates
+
+```rust
+let templates = client.templates().list().await?;
+
+client
+    .templates()
+    .send(
+        "order_ready",
+        SendTemplate {
             to: "+77011234567".into(),
-            channel: "whatsapp".into(),
-            kind: "text".into(),
-            text: Text { body: "Your order is ready".into() },
+            language: "ru".into(),
+            parameters: Some(vec!["Asel", "1042"].into()),
             ..Default::default()
-        })
-        .idempotency_key("order-1042")
-        .await?;
+        },
+    )
+    .idempotency_key("order-1042-template")
+    .await?;
+```
 
-    println!("{data:#?}");
-    Ok(())
+`parameters` is a list for positional placeholders or a `BTreeMap<String, String>` for named ones. The channel defaults to `whatsapp`.
+
+## Media
+
+```rust
+let media = client
+    .media()
+    .upload(
+        std::fs::read("voice.ogg")?,
+        Upload { filename: Some("voice.ogg".into()), content_type: Some("audio/ogg".into()), ..Default::default() },
+    )
+    .await?;
+
+client
+    .messages()
+    .send_voice(SendVoice { to: "+77011234567".into(), media_id: Some(media.id.clone()), ..Default::default() })
+    .await?;
+
+let bytes: Vec<u8> = client.media().download(&media.id).await?;
+```
+
+The channel defaults to `whatsapp`, the filename to `file` and the content type to `application/octet-stream`.
+
+## Contacts
+
+```rust
+let consent = client.contacts().grant_consent("+77011234567").await?;
+let consent = client.contacts().withdraw_consent("+77011234567").await?;
+```
+
+Record consent only when the customer really gave it.
+
+## Channels
+
+```rust
+for channel in client.channels().list().await? {
+    println!("{} is {}", channel.channel, channel.status);
 }
 ```
 
-A test key sends to the simulator, so you can try every call before connecting a number.
-
-## Read a message back
+## Test
 
 ```rust
-let message = client.messages().get("0199c5e2-7b3a-7c51-9f0e-3a1d2b4c5e6f").await?;
+let message = client
+    .test()
+    .inbound(Inbound {
+        from: "+77011234567".into(),
+        text: "When will my order be ready?".into(),
+        name: Some("Asel".into()),
+        ..Default::default()
+    })
+    .await?;
 ```
+
+Only a test key may call it. A live key gets `test_key_required`.
 
 ## Errors
 
-A refused request returns `airboxhq::Error::Api` with the API's own `code` and the `request_id` to quote to support.
+A refused request returns `airboxhq::Error::Api` with the HTTP `status`, the API's own `code`, the `message` and the `request_id` to quote to support. A request that never got an answer returns `airboxhq::Error::Http`.
+
+```rust
+match client.messages().get("0199c5e2-7b3a-7c51-9f0e-3a1d2b4c5e6f").await {
+    Err(airboxhq::Error::Api { status, code, request_id, .. }) => {
+        eprintln!("{status} {code} {request_id:?}");
+    }
+    Err(error) => eprintln!("{error}"),
+    Ok(message) => println!("{}", message["status"]),
+}
+```
 
 ## License
 
