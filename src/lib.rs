@@ -5,7 +5,7 @@
 //! use airboxhq::models::*;
 //!
 //! # async fn run() -> Result<(), Box<dyn std::error::Error>> {
-//! let client = Airbox::new(std::env::var("WHATSAPP_API_KEY")?);
+//! let client = Airbox::new(std::env::var("AIRBOX_API_KEY")?);
 //!
 //! let data = client
 //!     .messages()
