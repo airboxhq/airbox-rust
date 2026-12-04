@@ -101,6 +101,26 @@ The channel defaults to `whatsapp`, the filename to `file` and the content type 
 
 ## Contacts
 
+List contacts, find one by phone, read one and read its conversation, newest first. A list answers a page with `data` and `has_more`. Pass the last `id` as `after` for the next page. A field left `None` is not sent.
+
+```rust
+let page = client
+    .contacts()
+    .list(ListContacts { phone: Some("+77011234567".into()), ..Default::default() })
+    .await?;
+
+let contact = client.contacts().get("0199c5e2-1f0a-7a42-8d1e-5b7c9a2e4f10").await?;
+
+let messages = client
+    .contacts()
+    .list_messages(&contact.id, ListMessages { limit: Some(50), ..Default::default() })
+    .await?;
+```
+
+Each conversation message has a `direction`, `inbound` or `outbound`.
+
+Consent:
+
 ```rust
 let consent = client.contacts().grant_consent("+77011234567").await?;
 let consent = client.contacts().withdraw_consent("+77011234567").await?;

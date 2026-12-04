@@ -54,7 +54,8 @@ impl Template {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Image {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub url: String,
@@ -70,7 +71,8 @@ impl Image {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Voice {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub url: String,
@@ -185,6 +187,26 @@ pub struct Inbound {
     pub caption: Option<String>,
 }
 
+/// Filters for `Contacts::list`. A field left `None` is not sent.
+#[derive(Clone, Debug, Default)]
+pub struct ListContacts {
+    /// Only the contact with this phone, in E.164 such as `+77011234567`.
+    pub phone: Option<String>,
+    /// How many contacts to return, 1 to 100. The API's default is 20.
+    pub limit: Option<u32>,
+    /// The `id` of the last contact on the previous page.
+    pub after: Option<String>,
+}
+
+/// Paging for `Contacts::list_messages`. A field left `None` is not sent.
+#[derive(Clone, Debug, Default)]
+pub struct ListMessages {
+    /// How many messages to return, 1 to 100. The API's default is 20.
+    pub limit: Option<u32>,
+    /// The `id` of the last message on the previous page.
+    pub after: Option<String>,
+}
+
 /// An uploaded file, ready to send by its `id`.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -270,4 +292,72 @@ pub struct ChannelRules {
 #[serde(default)]
 pub struct ChannelWhatsApp {
     pub shared_with_phone_app: bool,
+}
+
+/// A customer of yours, with their channel and consent state.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Contact {
+    pub id: String,
+    pub name: String,
+    pub phone: Option<String>,
+    pub instagram_id: Option<String>,
+    /// The channel the customer last wrote on: `whatsapp`, `instagram` or `simulator`.
+    pub channel: Option<String>,
+    pub free_text_until: Option<String>,
+    pub consent: bool,
+    pub opted_out: bool,
+    pub last_message_at: Option<String>,
+    pub created_at: String,
+}
+
+/// One page of contacts. `has_more` is true when another page follows, read it with `after`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ContactPage {
+    pub data: Vec<Contact>,
+    pub has_more: bool,
+}
+
+/// One message of a conversation, in either direction. `direction` is `inbound` or `outbound`.
+/// An inbound message fills `from`, `name`, `received_at` and `free_text_until`. An outbound one
+/// fills `to`, `status`, `error`, `sent_by` and the time stamps. The content sits under `text`,
+/// `template`, `image`, `video`, `audio` or `voice`, as `kind` says.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ConversationMessage {
+    pub direction: String,
+    pub id: String,
+    pub contact_id: String,
+    pub channel: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub text: Option<Text>,
+    pub template: Option<Template>,
+    pub image: Option<Image>,
+    pub video: Option<Image>,
+    pub audio: Option<Voice>,
+    pub voice: Option<Voice>,
+
+    pub from: String,
+    pub name: String,
+    pub received_at: String,
+    pub free_text_until: Option<String>,
+
+    pub to: String,
+    pub status: String,
+    pub error: Option<serde_json::Value>,
+    pub sent_by: String,
+    pub created_at: String,
+    pub sent_at: Option<String>,
+    pub delivered_at: Option<String>,
+    pub read_at: Option<String>,
+}
+
+/// One page of a conversation, newest first. `has_more` is true when older messages remain.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ConversationPage {
+    pub data: Vec<ConversationMessage>,
+    pub has_more: bool,
 }

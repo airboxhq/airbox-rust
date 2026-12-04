@@ -95,7 +95,7 @@ fn serve_json(status: u16, body: Value) -> (Airbox, JoinHandle<Captured>) {
 
 fn assert_common(request: &Captured) {
     assert_eq!(request.header("authorization"), Some("Bearer ak_test_123"));
-    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.2.0"));
+    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.3.0"));
 }
 
 #[tokio::test]
@@ -540,6 +540,215 @@ async fn contacts_withdraw_consent() {
     assert!(request.body.is_empty());
     assert!(!consent.granted);
     assert_eq!(consent.recorded_at, "2026-10-09T09:30:00+00:00");
+}
+
+fn contact_json() -> Value {
+    json!({
+        "id": "0199c5e2-1f0a-7a42-8d1e-5b7c9a2e4f10",
+        "name": "Асель",
+        "phone": "+77011234567",
+        "instagram_id": null,
+        "channel": "whatsapp",
+        "free_text_until": "2026-10-10T09:28:00+00:00",
+        "consent": true,
+        "opted_out": false,
+        "last_message_at": "2026-10-09T09:30:00+00:00",
+        "created_at": "2026-09-14T11:05:00+00:00"
+    })
+}
+
+#[tokio::test]
+async fn contacts_list_by_phone_encodes_the_plus() {
+    let (client, server) = serve_json(200, json!({ "data": [contact_json()], "has_more": false }));
+
+    let page = client
+        .contacts()
+        .list(ListContacts {
+            phone: Some("+77011234567".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    let request = server.join().unwrap();
+    assert_eq!(
+        (request.method.as_str(), request.path.as_str()),
+        ("GET", "/v1/contacts?phone=%2B77011234567")
+    );
+    assert_common(&request);
+    assert!(!page.has_more);
+    assert_eq!(page.data.len(), 1);
+    let contact = &page.data[0];
+    assert_eq!(contact.id, "0199c5e2-1f0a-7a42-8d1e-5b7c9a2e4f10");
+    assert_eq!(contact.name, "Асель");
+    assert_eq!(contact.phone.as_deref(), Some("+77011234567"));
+    assert_eq!(contact.instagram_id, None);
+    assert_eq!(contact.channel.as_deref(), Some("whatsapp"));
+    assert!(contact.consent && !contact.opted_out);
+    assert_eq!(
+        contact.last_message_at.as_deref(),
+        Some("2026-10-09T09:30:00+00:00")
+    );
+}
+
+#[tokio::test]
+async fn contacts_list_leaves_out_what_is_not_given() {
+    let (client, server) = serve_json(200, json!({ "data": [], "has_more": true }));
+    let page = client
+        .contacts()
+        .list(ListContacts::default())
+        .await
+        .unwrap();
+    assert_eq!(server.join().unwrap().path, "/v1/contacts");
+    assert!(page.data.is_empty() && page.has_more);
+
+    let (client, server) = serve_json(200, json!({ "data": [], "has_more": false }));
+    client
+        .contacts()
+        .list(ListContacts {
+            limit: Some(50),
+            after: Some("abc".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        server.join().unwrap().path,
+        "/v1/contacts?limit=50&after=abc"
+    );
+}
+
+#[tokio::test]
+async fn contacts_get() {
+    let (client, server) = serve_json(200, contact_json());
+
+    let contact = client
+        .contacts()
+        .get("0199c5e2-1f0a-7a42-8d1e-5b7c9a2e4f10")
+        .await
+        .unwrap();
+
+    let request = server.join().unwrap();
+    assert_eq!(
+        (request.method.as_str(), request.path.as_str()),
+        ("GET", "/v1/contacts/0199c5e2-1f0a-7a42-8d1e-5b7c9a2e4f10")
+    );
+    assert_common(&request);
+    assert_eq!(contact.name, "Асель");
+    assert!(contact.free_text_until.is_some());
+}
+
+#[tokio::test]
+async fn contacts_get_not_found() {
+    let (client, server) = serve_json(
+        404,
+        json!({ "error": { "code": "not_found", "message": "No such contact.", "request_id": "req_1" } }),
+    );
+
+    let error = client.contacts().get("nope").await.unwrap_err();
+
+    server.join().unwrap();
+    match error {
+        Error::Api {
+            status,
+            code,
+            request_id,
+            ..
+        } => {
+            assert_eq!(status, 404);
+            assert_eq!(code, "not_found");
+            assert_eq!(request_id.as_deref(), Some("req_1"));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn contacts_list_messages() {
+    let (client, server) = serve_json(
+        200,
+        json!({
+            "data": [
+                {
+                    "direction": "outbound", "id": "m2", "to": "+77011234567", "contact_id": "c1",
+                    "channel": "whatsapp", "type": "text", "text": { "body": "Готов" },
+                    "status": "read", "error": null, "sent_by": "api",
+                    "created_at": "2026-10-09T09:30:00+00:00", "sent_at": "2026-10-09T09:30:00+00:00",
+                    "delivered_at": "2026-10-09T09:30:02+00:00", "read_at": "2026-10-09T09:31:15+00:00"
+                },
+                {
+                    "direction": "inbound", "id": "m1", "contact_id": "c1", "from": "+77011234567",
+                    "name": "Асель", "channel": "whatsapp", "type": "text", "text": { "body": "Когда?" },
+                    "received_at": "2026-10-09T09:28:00+00:00", "free_text_until": "2026-10-10T09:28:00+00:00"
+                }
+            ],
+            "has_more": true
+        }),
+    );
+
+    let page = client
+        .contacts()
+        .list_messages(
+            "c1",
+            ListMessages {
+                limit: Some(50),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    let request = server.join().unwrap();
+    assert_eq!(
+        (request.method.as_str(), request.path.as_str()),
+        ("GET", "/v1/contacts/c1/messages?limit=50")
+    );
+    assert_common(&request);
+    assert!(page.has_more);
+    assert_eq!(page.data.len(), 2);
+    let (out, inc) = (&page.data[0], &page.data[1]);
+    assert_eq!(out.direction, "outbound");
+    assert_eq!(out.to, "+77011234567");
+    assert_eq!(out.status, "read");
+    assert_eq!(out.text.as_ref().unwrap().body, "Готов");
+    assert_eq!(out.sent_by, "api");
+    assert_eq!(out.read_at.as_deref(), Some("2026-10-09T09:31:15+00:00"));
+    assert_eq!(inc.direction, "inbound");
+    assert_eq!(inc.from, "+77011234567");
+    assert_eq!(inc.name, "Асель");
+    assert_eq!(inc.received_at, "2026-10-09T09:28:00+00:00");
+    assert_eq!(
+        inc.free_text_until.as_deref(),
+        Some("2026-10-10T09:28:00+00:00")
+    );
+}
+
+#[tokio::test]
+async fn contacts_list_messages_after_and_no_params() {
+    let (client, server) = serve_json(200, json!({ "data": [], "has_more": false }));
+    client
+        .contacts()
+        .list_messages("c1", ListMessages::default())
+        .await
+        .unwrap();
+    assert_eq!(server.join().unwrap().path, "/v1/contacts/c1/messages");
+
+    let (client, server) = serve_json(200, json!({ "data": [], "has_more": false }));
+    client
+        .contacts()
+        .list_messages(
+            "c1",
+            ListMessages {
+                after: Some("m1".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        server.join().unwrap().path,
+        "/v1/contacts/c1/messages?after=m1"
+    );
 }
 
 #[tokio::test]

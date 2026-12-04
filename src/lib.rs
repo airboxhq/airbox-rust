@@ -31,8 +31,9 @@ use serde_json::{json, Map, Value};
 pub mod models;
 
 use models::{
-    Channel, Consent, Inbound, InboundMessage, Media, SendAudio, SendImage, SendMessage,
-    SendTemplate, SendText, SendVideo, SendVoice, Template, Upload,
+    Channel, Consent, Contact, ContactPage, ConversationPage, Inbound, InboundMessage,
+    ListContacts, ListMessages, Media, SendAudio, SendImage, SendMessage, SendTemplate, SendText,
+    SendVideo, SendVoice, Template, Upload,
 };
 
 /// The production API. `AIRBOX_BASE_URL` in the environment points the client elsewhere.
@@ -97,7 +98,7 @@ impl Airbox {
         MediaFiles { client: self }
     }
 
-    /// Contacts: record a customer's consent to be written to.
+    /// Contacts: list and read your contacts and their conversations, and record a customer's consent to be written to.
     pub fn contacts(&self) -> Contacts<'_> {
         Contacts { client: self }
     }
@@ -218,6 +219,25 @@ fn encode_segment(value: &str) -> String {
     }
 
     out
+}
+
+/// A query string of the values that are given, escaped, or nothing when none is.
+fn query_string(pairs: &[(&str, Option<String>)]) -> String {
+    let parts: Vec<String> = pairs
+        .iter()
+        .filter_map(|(key, value)| {
+            value
+                .as_ref()
+                .filter(|v| !v.is_empty())
+                .map(|v| format!("{key}={}", encode_segment(v)))
+        })
+        .collect();
+
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!("?{}", parts.join("&"))
+    }
 }
 
 /// The content of an image, video, audio or voice message: a link or an uploaded file's id.
@@ -432,12 +452,53 @@ impl MediaFiles<'_> {
     }
 }
 
-/// Contacts: whether a customer agreed to be written to.
+/// Contacts: your contacts and their conversations, and whether a customer agreed to be written to.
 pub struct Contacts<'a> {
     client: &'a Airbox,
 }
 
 impl Contacts<'_> {
+    /// A page of contacts, optionally only the one with this `phone` (E.164, the `+` is optional).
+    /// Pass the `id` of the last contact as `after` to read the next page.
+    pub async fn list(&self, params: ListContacts) -> Result<ContactPage, Error> {
+        let query = query_string(&[
+            ("phone", params.phone),
+            ("limit", params.limit.map(|limit| limit.to_string())),
+            ("after", params.after),
+        ]);
+
+        self.client
+            .request_as(reqwest::Method::GET, &format!("/contacts{query}"), None)
+            .await
+    }
+
+    /// A contact by its id.
+    pub async fn get(&self, id: &str) -> Result<Contact, Error> {
+        let path = format!("/contacts/{}", encode_segment(id));
+
+        self.client
+            .request_as(reqwest::Method::GET, &path, None)
+            .await
+    }
+
+    /// A page of the conversation with a contact, newest first.
+    /// Pass the `id` of the last message as `after` to read the next page.
+    pub async fn list_messages(
+        &self,
+        id: &str,
+        params: ListMessages,
+    ) -> Result<ConversationPage, Error> {
+        let query = query_string(&[
+            ("limit", params.limit.map(|limit| limit.to_string())),
+            ("after", params.after),
+        ]);
+        let path = format!("/contacts/{}/messages{query}", encode_segment(id));
+
+        self.client
+            .request_as(reqwest::Method::GET, &path, None)
+            .await
+    }
+
     /// Records the customer's consent. `phone` is in E.164, such as `+77011234567`.
     pub async fn grant_consent(&self, phone: &str) -> Result<Consent, Error> {
         self.client
