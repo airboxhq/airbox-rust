@@ -37,7 +37,7 @@ use models::{
 };
 
 /// The production API. `AIRBOX_BASE_URL` in the environment points the client elsewhere.
-pub const DEFAULT_BASE_URL: &str = "https://crm.fintelligence.kz/api/v1";
+pub const DEFAULT_BASE_URL: &str = "https://api.airbox.kz/v1";
 
 /// The SDK's version, sent in the user agent.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
