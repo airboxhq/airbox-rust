@@ -1,6 +1,6 @@
 [package]
 name = "airboxhq"
-version = "0.3.2"
+version = "0.3.3"
 edition = "2021"
 rust-version = "1.75"
 description = "Rust SDK for the Airbox API: WhatsApp and Instagram messages through one REST API."

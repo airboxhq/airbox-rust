@@ -256,6 +256,8 @@ pub struct Channel {
     pub account: Option<ChannelAccount>,
     pub quality: Option<String>,
     pub limits: Option<ChannelLimits>,
+    /// Meta's verdict on a WhatsApp number, `None` on other channels.
+    pub health: Option<ChannelHealth>,
     pub rules: Option<ChannelRules>,
     pub alerts: Vec<serde_json::Value>,
     pub whatsapp: Option<ChannelWhatsApp>,
@@ -275,7 +277,32 @@ pub struct ChannelAccount {
 #[serde(default)]
 pub struct ChannelLimits {
     pub new_customers_per_day: Option<u64>,
+    pub new_customers_last_24h: Option<u64>,
     pub messages_per_second: Option<u64>,
+}
+
+/// Meta's verdict on a WhatsApp number: whether it can send, and why not.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ChannelHealth {
+    /// `available`, `limited` or `blocked`, `None` until Meta is first asked.
+    pub status: Option<String>,
+    /// What blocks comes first. Empty when all is well.
+    pub reasons: Vec<ChannelHealthReason>,
+    pub name_status: Option<String>,
+    pub checked_at: Option<String>,
+}
+
+/// One reason a number sends with limits or not at all.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ChannelHealthReason {
+    /// `number`, `account`, `business` or `app`.
+    pub part: String,
+    /// `limited` or `blocked`.
+    pub status: String,
+    /// `payment_failed` or `display_name_not_approved` when Airbox knows it. More may come.
+    pub cause: Option<String>,
 }
 
 /// What a channel allows.

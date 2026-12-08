@@ -95,7 +95,7 @@ fn serve_json(status: u16, body: Value) -> (Airbox, JoinHandle<Captured>) {
 
 fn assert_common(request: &Captured) {
     assert_eq!(request.header("authorization"), Some("Bearer ak_test_123"));
-    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.3.2"));
+    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.3.3"));
 }
 
 #[tokio::test]
@@ -760,7 +760,15 @@ async fn channels_list() {
                 "channel": "whatsapp", "status": "connected", "sends_to": "whatsapp",
                 "account": { "address": "+7 727 355 00 00", "name": "Zerno Coffee", "url": "https://wa.me/77273550000" },
                 "quality": "high",
-                "limits": { "new_customers_per_day": 2000, "messages_per_second": 80 },
+                "limits": { "new_customers_per_day": 2000, "new_customers_last_24h": 12, "messages_per_second": 80 },
+                "health": {
+                    "status": "blocked",
+                    "reasons": [
+                        { "part": "account", "status": "blocked", "cause": "payment_failed" },
+                        { "part": "business", "status": "limited", "cause": null }
+                    ],
+                    "name_status": "approved", "checked_at": "2026-12-08T10:00:00+05:00"
+                },
                 "rules": { "free_text_window_hours": 24, "templates": true, "receipts": ["delivered", "read"] },
                 "alerts": [], "whatsapp": { "shared_with_phone_app": false }
             },
@@ -796,6 +804,19 @@ async fn channels_list() {
         vec!["delivered", "read"]
     );
     assert!(!channels[0].whatsapp.as_ref().unwrap().shared_with_phone_app);
+    assert_eq!(
+        channels[0].limits.as_ref().unwrap().new_customers_last_24h,
+        Some(12)
+    );
+    let health = channels[0].health.as_ref().unwrap();
+    assert_eq!(health.status.as_deref(), Some("blocked"));
+    assert_eq!(health.reasons.len(), 2);
+    assert_eq!(health.reasons[0].part, "account");
+    assert_eq!(health.reasons[0].cause.as_deref(), Some("payment_failed"));
+    assert_eq!(health.reasons[1].status, "limited");
+    assert_eq!(health.reasons[1].cause, None);
+    assert_eq!(health.name_status.as_deref(), Some("approved"));
+    assert!(channels[1].health.is_none());
     assert_eq!(channels[1].sends_to, None);
     assert!(channels[1].account.is_none());
     assert_eq!(
