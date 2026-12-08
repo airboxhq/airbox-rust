@@ -252,6 +252,10 @@ pub struct Channel {
     pub channel: String,
     /// `connected`, `pending`, `disconnected` or `not_connected`.
     pub status: String,
+    /// Why a `disconnected` channel was cut: `client_disconnected`, `phone_inactive`, `phone_changed`,
+    /// `number_reregistered`, `account_deleted`, `disabled`, `access_revoked` or `other`. `None` for any other
+    /// status. More may come.
+    pub disconnect_reason: Option<String>,
     pub sends_to: Option<String>,
     pub account: Option<ChannelAccount>,
     pub quality: Option<String>,

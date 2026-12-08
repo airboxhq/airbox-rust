@@ -95,7 +95,7 @@ fn serve_json(status: u16, body: Value) -> (Airbox, JoinHandle<Captured>) {
 
 fn assert_common(request: &Captured) {
     assert_eq!(request.header("authorization"), Some("Bearer ak_test_123"));
-    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.3.3"));
+    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.3.4"));
 }
 
 #[tokio::test]
@@ -757,7 +757,7 @@ async fn channels_list() {
         200,
         json!({ "data": [
             {
-                "channel": "whatsapp", "status": "connected", "sends_to": "whatsapp",
+                "channel": "whatsapp", "status": "connected", "disconnect_reason": null, "sends_to": "whatsapp",
                 "account": { "address": "+7 727 355 00 00", "name": "Zerno Coffee", "url": "https://wa.me/77273550000" },
                 "quality": "high",
                 "limits": { "new_customers_per_day": 2000, "new_customers_last_24h": 12, "messages_per_second": 80 },
@@ -773,7 +773,7 @@ async fn channels_list() {
                 "alerts": [], "whatsapp": { "shared_with_phone_app": false }
             },
             {
-                "channel": "instagram", "status": "not_connected", "sends_to": null, "account": null, "quality": null,
+                "channel": "instagram", "status": "disconnected", "disconnect_reason": "access_revoked", "sends_to": null, "account": null, "quality": null,
                 "limits": { "new_customers_per_day": null, "messages_per_second": null },
                 "rules": { "free_text_window_hours": 24, "templates": false, "receipts": ["read"] },
                 "alerts": [], "instagram": null
@@ -817,6 +817,8 @@ async fn channels_list() {
     assert_eq!(health.reasons[1].cause, None);
     assert_eq!(health.name_status.as_deref(), Some("approved"));
     assert!(channels[1].health.is_none());
+    assert_eq!(channels[0].disconnect_reason, None);
+    assert_eq!(channels[1].disconnect_reason.as_deref(), Some("access_revoked"));
     assert_eq!(channels[1].sends_to, None);
     assert!(channels[1].account.is_none());
     assert_eq!(
