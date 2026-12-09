@@ -95,7 +95,7 @@ fn serve_json(status: u16, body: Value) -> (Airbox, JoinHandle<Captured>) {
 
 fn assert_common(request: &Captured) {
     assert_eq!(request.header("authorization"), Some("Bearer ak_test_123"));
-    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.3.4"));
+    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.4.0"));
 }
 
 #[tokio::test]
@@ -818,7 +818,10 @@ async fn channels_list() {
     assert_eq!(health.name_status.as_deref(), Some("approved"));
     assert!(channels[1].health.is_none());
     assert_eq!(channels[0].disconnect_reason, None);
-    assert_eq!(channels[1].disconnect_reason.as_deref(), Some("access_revoked"));
+    assert_eq!(
+        channels[1].disconnect_reason.as_deref(),
+        Some("access_revoked")
+    );
     assert_eq!(channels[1].sends_to, None);
     assert!(channels[1].account.is_none());
     assert_eq!(

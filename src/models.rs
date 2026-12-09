@@ -235,14 +235,75 @@ pub struct Consent {
 pub struct InboundMessage {
     pub id: String,
     pub contact_id: String,
+    #[serde(deserialize_with = "null_as_default")]
     pub from: String,
+    #[serde(deserialize_with = "null_as_default")]
     pub name: String,
     pub channel: String,
     #[serde(rename = "type")]
     pub kind: String,
     pub text: Option<Text>,
+    /// A customer's file, as `kind` says: `voice`, `audio`, `image` or `video`.
+    pub voice: Option<InboundMedia>,
+    pub audio: Option<InboundMedia>,
+    pub image: Option<InboundMedia>,
+    pub video: Option<InboundMedia>,
     pub received_at: String,
     pub free_text_until: Option<String>,
+}
+
+fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+/// A file a customer sent. Download it with `MediaFiles::download` and `media_id` before `expires_at`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct InboundMedia {
+    pub media_id: Option<String>,
+    pub mime_type: Option<String>,
+    pub sha256: Option<String>,
+    pub expires_at: Option<String>,
+    pub caption: Option<String>,
+}
+
+/// A message you sent, with its status. The content sits under `text`, `template`, `image`, `video`, `audio`
+/// or `voice`, as `kind` says.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Message {
+    pub id: String,
+    pub to: Option<String>,
+    pub contact_id: Option<String>,
+    pub channel: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub text: Option<Text>,
+    pub template: Option<Template>,
+    pub image: Option<Image>,
+    pub video: Option<Image>,
+    pub audio: Option<Voice>,
+    pub voice: Option<Voice>,
+    /// `queued`, `sent`, `delivered`, `read`, `failed` or `refused`.
+    pub status: String,
+    pub error: Option<MessageError>,
+    pub sent_by: String,
+    pub created_at: String,
+    pub sent_at: Option<String>,
+    pub delivered_at: Option<String>,
+    pub read_at: Option<String>,
+}
+
+/// Why a message failed or was refused.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct MessageError {
+    pub code: String,
+    pub message: String,
 }
 
 /// One of your channels with its status, limits and rules.

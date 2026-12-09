@@ -29,6 +29,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 
 pub mod models;
+pub mod webhooks;
 
 use models::{
     Channel, Consent, Contact, ContactPage, ConversationPage, Inbound, InboundMessage,
@@ -37,7 +38,7 @@ use models::{
 };
 
 /// The production API. `AIRBOX_BASE_URL` in the environment points the client elsewhere.
-pub const DEFAULT_BASE_URL: &str = "https://api.airbox.kz/v1";
+pub const DEFAULT_BASE_URL: &str = "https://api.airboxhq.dev/v1";
 
 /// The SDK's version, sent in the user agent.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -111,6 +112,11 @@ impl Airbox {
     /// Test: write to your workspace as a customer. Only a test key may call it.
     pub fn test(&self) -> TestCalls<'_> {
         TestCalls { client: self }
+    }
+
+    /// Webhooks: verify the events Airbox sends to your webhook address. It needs no API key, see `webhooks::verify`.
+    pub fn webhooks(&self) -> webhooks::Webhooks {
+        webhooks::Webhooks
     }
 
     /// Sends one request and returns the body of a success. A refusal becomes `Error::Api`.

@@ -154,6 +154,38 @@ let message = client
 
 Only a test key may call it. A live key gets `test_key_required`.
 
+## Webhooks
+
+Airbox signs every event it sends to your webhook address. `airboxhq::webhooks::verify` checks the signature and the age, then returns the event typed. It needs no API key and no `Airbox` client, so a receiver can use it alone. Pass the raw body exactly as received, never re-encoded JSON.
+
+```rust
+use airboxhq::webhooks::{self, WebhookEvent};
+
+let secret = std::env::var("AIRBOX_WEBHOOK_SECRET").ok();
+
+match webhooks::verify(&body, &headers, secret.as_deref()) {
+    Ok(WebhookEvent::MessageReceived(event)) => println!("from {}", event.data.from),
+    Ok(WebhookEvent::MessageStatus(event)) => println!("{}", event.data.status),
+    Ok(other) => println!("{}", other.kind()),
+    Err(error) if error.is_refusal() => { /* answer 400 */ }
+    Err(error) => { /* a bad secret is your setup, answer 500 */ }
+}
+```
+
+`body` is a `&[u8]`. `headers` is any iterator of name and value pairs, such as a `reqwest::header::HeaderMap`. Names are matched without regard to case. The secret starts with `whsec_`, and `None` reads `AIRBOX_WEBHOOK_SECRET`. `client.webhooks().verify(...)` does the same. An event more than 5 minutes off your clock is refused, and `webhooks::verify_with_tolerance` changes that.
+
+Each event type is a variant of `WebhookEvent`, holding the `timestamp`, the `workspace` and its typed `data`:
+
+| Type | Variant | Data |
+| -- | -- | -- |
+| `message.received` | `MessageReceived` | `InboundMessage` |
+| `message.status` | `MessageStatus` | `Message` |
+| `message.refused` | `MessageRefused` | `Message` |
+| `channel.updated` | `ChannelUpdated` | `Channel` |
+| `webhook.test` | `WebhookTest` | `WebhookTest` |
+
+A type this version does not know is `WebhookEvent::Unknown` with its `kind` and raw `data`, so a new event never breaks your receiver. Answer 2xx within 5 seconds, and drop an event whose `webhook-id` you already took. The [webhook docs](https://airboxhq.dev/docs/webhooks) list every field.
+
 ## Errors
 
 A refused request returns `airboxhq::Error::Api` with the HTTP `status`, the API's own `code`, the `message` and the `request_id` to quote to support. A request that never got an answer returns `airboxhq::Error::Http`.
