@@ -1,8 +1,8 @@
 # Airbox Rust SDK
 
-Send WhatsApp and Instagram messages with [Airbox](https://airbox.kz/en) from Rust: one REST API for both.
+Send WhatsApp and Instagram messages with [Airbox](https://airboxhq.dev) from Rust: one REST API for both.
 
-The [docs](https://airbox.kz/en/docs) cover every call, and [llms-full.txt](https://airbox.kz/llms-full.txt) gives a coding agent the whole API in one file.
+The [docs](https://airboxhq.dev/docs) cover every call, and [llms-full.txt](https://airboxhq.dev/llms-full.txt) gives a coding agent the whole API in one file.
 
 ## Install
 
@@ -56,7 +56,7 @@ client
     .await?;
 ```
 
-Every send accepts `.idempotency_key(...)` before the `.await`. The same key never sends twice. `messages().send(SendMessage { .. })` still takes a full body as in 0.1.0.
+Every send accepts `.idempotency_key(...)` before the `.await`. The same key within 24 hours never sends twice. `messages().send(SendMessage { .. })` still takes a full body as in 0.1.0.
 
 ## Templates
 
