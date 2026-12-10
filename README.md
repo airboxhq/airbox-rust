@@ -42,7 +42,7 @@ let message = client.messages().get(data["id"].as_str().unwrap_or_default()).awa
 
 Without a channel, a message goes out on the channel the customer last wrote on (`auto`). Set `channel: Some("whatsapp".into())` to choose one.
 
-`send_image` and `send_video` take a `url` or a `media_id`, and an optional `caption`. `send_audio` and `send_voice` take a `url` or a `media_id`.
+`send_image` and `send_video` take a `url` or a `media_id`, and an optional `caption`. `send_audio` and `send_voice` take a `url` or a `media_id`. `send_document` takes the same and a `filename`. `send_buttons`, `send_list` and `send_location` send reply buttons, a list to choose from and a point on the map. A tap comes back in `message.received` as `button_reply`, with the message it answers in `reply_to`, and a choice in a list as `list_reply`. Lists and locations go on WhatsApp only.
 
 ```rust
 client

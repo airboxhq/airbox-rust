@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 pub struct SendMessage {
     pub to: String,
     pub channel: String,
-    /// The message's type: `text`, `template`, `image` or `voice`. Rust reserves `type`.
+    /// The message's type: `text`, `template`, `image`, `voice`, `document`, `buttons`, `list` or `location`.
+    /// Rust reserves `type`.
     #[serde(rename = "type")]
     pub kind: String,
     #[serde(skip_serializing_if = "Text::is_empty")]
@@ -20,6 +21,14 @@ pub struct SendMessage {
     pub image: Image,
     #[serde(skip_serializing_if = "Voice::is_empty")]
     pub voice: Voice,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document: Option<Document>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub buttons: Option<Buttons>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list: Option<List>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<Location>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -86,6 +95,83 @@ impl Voice {
     }
 }
 
+/// A document, by public link or by an uploaded file's id, with the name the customer sees.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Document {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub url: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub media_id: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub filename: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub caption: String,
+}
+
+/// A reply button: the `id` you get back on a tap, and the `title` on the button, up to 20 characters.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ButtonOption {
+    pub id: String,
+    pub title: String,
+}
+
+/// A text with 1 to 3 reply buttons.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Buttons {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub header: Option<String>,
+    pub body: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub footer: Option<String>,
+    pub options: Vec<ButtonOption>,
+}
+
+/// A row of a list: the `id` you get back on a choice, a `title` up to 24 characters and a `description` up to 72.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ListRow {
+    pub id: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// A titled group of a list's rows.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ListSection {
+    pub title: String,
+    pub rows: Vec<ListRow>,
+}
+
+/// A list that opens from its `button`, up to 10 rows in all. WhatsApp only.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct List {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub header: Option<String>,
+    pub body: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub footer: Option<String>,
+    pub button: String,
+    pub sections: Vec<ListSection>,
+}
+
+/// A point on the map. WhatsApp only.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Location {
+    pub latitude: f64,
+    pub longitude: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+}
+
 /// A text message for `Messages::send_text`. A missing channel means `auto`: the one the customer last wrote on.
 #[derive(Clone, Debug, Default)]
 pub struct SendText {
@@ -129,6 +215,52 @@ pub struct SendVoice {
     pub to: String,
     pub url: Option<String>,
     pub media_id: Option<String>,
+    pub channel: Option<String>,
+}
+
+/// A document by `url` or `media_id`, with the `filename` the customer sees. The caption is optional. A missing
+/// channel means `auto`.
+#[derive(Clone, Debug, Default)]
+pub struct SendDocument {
+    pub to: String,
+    pub url: Option<String>,
+    pub media_id: Option<String>,
+    pub filename: Option<String>,
+    pub caption: Option<String>,
+    pub channel: Option<String>,
+}
+
+/// A text with 1 to 3 reply buttons. A tap comes back as `button_reply`. A missing channel means `auto`.
+#[derive(Clone, Debug, Default)]
+pub struct SendButtons {
+    pub to: String,
+    pub header: Option<String>,
+    pub body: String,
+    pub footer: Option<String>,
+    pub options: Vec<ButtonOption>,
+    pub channel: Option<String>,
+}
+
+/// A list to choose from. A choice comes back as `list_reply`. A missing channel means `auto`.
+#[derive(Clone, Debug, Default)]
+pub struct SendList {
+    pub to: String,
+    pub header: Option<String>,
+    pub body: String,
+    pub footer: Option<String>,
+    pub button: String,
+    pub sections: Vec<ListSection>,
+    pub channel: Option<String>,
+}
+
+/// A point on the map, with an optional name and address. A missing channel means `auto`.
+#[derive(Clone, Debug, Default)]
+pub struct SendLocation {
+    pub to: String,
+    pub latitude: f64,
+    pub longitude: f64,
+    pub name: Option<String>,
+    pub address: Option<String>,
     pub channel: Option<String>,
 }
 
@@ -182,9 +314,15 @@ pub struct Inbound {
     pub from: String,
     pub text: String,
     pub name: Option<String>,
-    /// `text`, `voice`, `audio`, `image` or `video`. Rust reserves `type`.
+    /// `text`, `voice`, `audio`, `image`, `video`, `document`, `location`, `button_reply` or `list_reply`. Rust
+    /// reserves `type`.
     pub kind: Option<String>,
     pub caption: Option<String>,
+    pub location: Option<Location>,
+    /// Answers the last buttons the test key sent the number.
+    pub button_reply: Option<ButtonOption>,
+    /// Answers the last list the test key sent the number.
+    pub list_reply: Option<ListRow>,
 }
 
 /// Filters for `Contacts::list`. A field left `None` is not sent.
@@ -243,13 +381,50 @@ pub struct InboundMessage {
     #[serde(rename = "type")]
     pub kind: String,
     pub text: Option<Text>,
-    /// A customer's file, as `kind` says: `voice`, `audio`, `image` or `video`.
+    /// A customer's file, as `kind` says: `voice`, `audio`, `image`, `video` or `document`.
     pub voice: Option<InboundMedia>,
     pub audio: Option<InboundMedia>,
     pub image: Option<InboundMedia>,
     pub video: Option<InboundMedia>,
+    pub document: Option<InboundMedia>,
+    /// A place the customer shared.
+    pub location: Option<InboundLocation>,
+    /// A tap on your buttons or a template's.
+    pub button_reply: Option<ButtonReply>,
+    /// A choice in your list.
+    pub list_reply: Option<ListReply>,
     pub received_at: String,
     pub free_text_until: Option<String>,
+}
+
+/// A place a customer shared. `name`, `address` and `url` are `None` when WhatsApp gives none.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct InboundLocation {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub name: Option<String>,
+    pub address: Option<String>,
+    pub url: Option<String>,
+}
+
+/// A tap on a button. `reply_to` is the message it answers, `None` when that did not go through Airbox.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ButtonReply {
+    pub id: String,
+    pub title: String,
+    pub reply_to: Option<String>,
+}
+
+/// A choice in a list. `reply_to` is the list it answers.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ListReply {
+    pub id: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub reply_to: Option<String>,
 }
 
 fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
@@ -269,10 +444,11 @@ pub struct InboundMedia {
     pub sha256: Option<String>,
     pub expires_at: Option<String>,
     pub caption: Option<String>,
+    /// A document's name as the customer sent it, `None` on Instagram.
+    pub filename: Option<String>,
 }
 
-/// A message you sent, with its status. The content sits under `text`, `template`, `image`, `video`, `audio`
-/// or `voice`, as `kind` says.
+/// A message you sent, with its status. The content sits under the field `kind` names.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Message {
@@ -288,6 +464,10 @@ pub struct Message {
     pub video: Option<Image>,
     pub audio: Option<Voice>,
     pub voice: Option<Voice>,
+    pub document: Option<Document>,
+    pub buttons: Option<Buttons>,
+    pub list: Option<List>,
+    pub location: Option<Location>,
     /// `queued`, `sent`, `delivered`, `read`, `failed` or `refused`.
     pub status: String,
     pub error: Option<MessageError>,
@@ -376,6 +556,8 @@ pub struct ChannelHealthReason {
 pub struct ChannelRules {
     pub free_text_window_hours: u64,
     pub templates: bool,
+    /// The values of `type` the channel takes. Another gets `type_unsupported`.
+    pub types: Vec<String>,
     pub receipts: Vec<String>,
 }
 
@@ -413,8 +595,7 @@ pub struct ContactPage {
 
 /// One message of a conversation, in either direction. `direction` is `inbound` or `outbound`.
 /// An inbound message fills `from`, `name`, `received_at` and `free_text_until`. An outbound one
-/// fills `to`, `status`, `error`, `sent_by` and the time stamps. The content sits under `text`,
-/// `template`, `image`, `video`, `audio` or `voice`, as `kind` says.
+/// fills `to`, `status`, `error`, `sent_by` and the time stamps. The content sits under the field `kind` names.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct ConversationMessage {
@@ -430,6 +611,12 @@ pub struct ConversationMessage {
     pub video: Option<Image>,
     pub audio: Option<Voice>,
     pub voice: Option<Voice>,
+    pub document: Option<Document>,
+    pub buttons: Option<Buttons>,
+    pub list: Option<List>,
+    pub location: Option<InboundLocation>,
+    pub button_reply: Option<ButtonReply>,
+    pub list_reply: Option<ListReply>,
 
     pub from: String,
     pub name: String,

@@ -95,7 +95,7 @@ fn serve_json(status: u16, body: Value) -> (Airbox, JoinHandle<Captured>) {
 
 fn assert_common(request: &Captured) {
     assert_eq!(request.header("authorization"), Some("Bearer ak_test_123"));
-    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.4.0"));
+    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.5.0"));
 }
 
 #[tokio::test]
@@ -264,6 +264,110 @@ async fn send_audio() {
     assert_eq!(
         request.json(),
         json!({ "to": "+77011234567", "channel": "auto", "type": "audio", "audio": { "url": "https://example.com/a.mp3" } })
+    );
+}
+
+#[tokio::test]
+async fn send_document_buttons_list_and_location() {
+    let options = vec![ButtonOption {
+        id: "pickup-today".into(),
+        title: "Today".into(),
+    }];
+    let sections = vec![ListSection {
+        title: "Today".into(),
+        rows: vec![ListRow {
+            id: "today-18".into(),
+            title: "18:00".into(),
+            description: None,
+        }],
+    }];
+    let sends: Vec<(Value, Value)> = vec![
+        (
+            json!({ "url": "https://example.com/1042.pdf", "filename": "invoice-1042.pdf" }),
+            json!("document"),
+        ),
+        (
+            json!({ "body": "When?", "options": [{ "id": "pickup-today", "title": "Today" }] }),
+            json!("buttons"),
+        ),
+        (
+            json!({ "body": "When?", "button": "Pick", "sections": [{ "title": "Today", "rows": [{ "id": "today-18", "title": "18:00" }] }] }),
+            json!("list"),
+        ),
+        (
+            json!({ "latitude": 43.238949, "longitude": 76.889709, "name": "Pickup point" }),
+            json!("location"),
+        ),
+    ];
+
+    for (index, (content, kind)) in sends.into_iter().enumerate() {
+        let (client, server) = serve_json(201, json!({ "id": "m7" }));
+        let messages = client.messages();
+        let request = match index {
+            0 => messages.send_document(SendDocument {
+                to: "+77011234567".into(),
+                url: Some("https://example.com/1042.pdf".into()),
+                filename: Some("invoice-1042.pdf".into()),
+                ..Default::default()
+            }),
+            1 => messages.send_buttons(SendButtons {
+                to: "+77011234567".into(),
+                body: "When?".into(),
+                options: options.clone(),
+                ..Default::default()
+            }),
+            2 => messages.send_list(SendList {
+                to: "+77011234567".into(),
+                body: "When?".into(),
+                button: "Pick".into(),
+                sections: sections.clone(),
+                ..Default::default()
+            }),
+            _ => messages.send_location(SendLocation {
+                to: "+77011234567".into(),
+                latitude: 43.238949,
+                longitude: 76.889709,
+                name: Some("Pickup point".into()),
+                ..Default::default()
+            }),
+        };
+        request.await.unwrap();
+
+        let kind = kind.as_str().unwrap().to_string();
+        let mut want = json!({ "to": "+77011234567", "channel": "auto", "type": kind });
+        want[kind.as_str()] = content;
+        assert_eq!(server.join().unwrap().json(), want);
+    }
+}
+
+#[tokio::test]
+async fn test_inbound_tap() {
+    let (client, server) = serve_json(
+        201,
+        json!({ "id": "i2", "type": "button_reply", "button_reply": { "id": "today", "title": "Today", "reply_to": "m1" } }),
+    );
+
+    let message = client
+        .test()
+        .inbound(Inbound {
+            from: "+77011234567".into(),
+            kind: Some("button_reply".into()),
+            button_reply: Some(ButtonOption {
+                id: "today".into(),
+                title: "Today".into(),
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(
+        server.join().unwrap().json(),
+        json!({ "from": "+77011234567", "type": "button_reply", "button_reply": { "id": "today", "title": "Today" } })
+    );
+    assert_eq!(
+        message.button_reply.unwrap().reply_to.as_deref(),
+        Some("m1")
     );
 }
 

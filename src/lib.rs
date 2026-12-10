@@ -32,9 +32,10 @@ pub mod models;
 pub mod webhooks;
 
 use models::{
-    Channel, Consent, Contact, ContactPage, ConversationPage, Inbound, InboundMessage,
-    ListContacts, ListMessages, Media, SendAudio, SendImage, SendMessage, SendTemplate, SendText,
-    SendVideo, SendVoice, Template, Upload,
+    Buttons, Channel, Consent, Contact, ContactPage, ConversationPage, Inbound, InboundMessage,
+    List, ListContacts, ListMessages, Location, Media, SendAudio, SendButtons, SendDocument,
+    SendImage, SendList, SendLocation, SendMessage, SendTemplate, SendText, SendVideo, SendVoice,
+    Template, Upload,
 };
 
 /// The production API. `AIRBOX_BASE_URL` in the environment points the client elsewhere.
@@ -247,6 +248,10 @@ fn query_string(pairs: &[(&str, Option<String>)]) -> String {
 }
 
 /// The content of an image, video, audio or voice message: a link or an uploaded file's id.
+fn to_value<T: serde::Serialize>(content: &T) -> Value {
+    serde_json::to_value(content).unwrap_or(Value::Null)
+}
+
 fn media_content(url: Option<String>, media_id: Option<String>, caption: Option<String>) -> Value {
     let mut content = Map::new();
 
@@ -283,7 +288,7 @@ impl<'a> Messages<'a> {
         self.queue(json!({ "to": to, "channel": or_default(channel, "auto"), "type": kind, kind: content }))
     }
 
-    /// Sends a text, a template, an image or a voice message. Await it, or add an idempotency key first.
+    /// Sends any message, the body as the API takes it. Await it, or add an idempotency key first.
     pub fn send(self, message: SendMessage) -> SendRequest<'a> {
         self.queue(serde_json::to_value(&message).unwrap_or(Value::Null))
     }
@@ -324,6 +329,57 @@ impl<'a> Messages<'a> {
         let content = media_content(params.url, params.media_id, None);
 
         self.typed(params.to, params.channel, "voice", content)
+    }
+
+    /// Sends a document by `url` or `media_id`, with the `filename` the customer sees and an optional caption.
+    pub fn send_document(self, params: SendDocument) -> SendRequest<'a> {
+        let mut content = media_content(params.url, params.media_id, None);
+
+        for (key, value) in [("filename", params.filename), ("caption", params.caption)] {
+            if let Some(value) = value.filter(|v| !v.is_empty()) {
+                content[key] = Value::String(value);
+            }
+        }
+
+        self.typed(params.to, params.channel, "document", content)
+    }
+
+    /// Sends a text with 1 to 3 reply buttons. A tap comes back in `message.received` as `button_reply`.
+    pub fn send_buttons(self, params: SendButtons) -> SendRequest<'a> {
+        let content = Buttons {
+            header: params.header,
+            body: params.body,
+            footer: params.footer,
+            options: params.options,
+        };
+
+        self.typed(params.to, params.channel, "buttons", to_value(&content))
+    }
+
+    /// Sends a list that opens from its `button`, up to 10 rows in all. A choice comes back as `list_reply`.
+    /// WhatsApp only.
+    pub fn send_list(self, params: SendList) -> SendRequest<'a> {
+        let content = List {
+            header: params.header,
+            body: params.body,
+            footer: params.footer,
+            button: params.button,
+            sections: params.sections,
+        };
+
+        self.typed(params.to, params.channel, "list", to_value(&content))
+    }
+
+    /// Sends a point on the map, with an optional name and address. WhatsApp only.
+    pub fn send_location(self, params: SendLocation) -> SendRequest<'a> {
+        let content = Location {
+            latitude: params.latitude,
+            longitude: params.longitude,
+            name: params.name,
+            address: params.address,
+        };
+
+        self.typed(params.to, params.channel, "location", to_value(&content))
     }
 
     /// A message by its id, with its current status.
@@ -566,6 +622,16 @@ impl TestCalls<'_> {
             if let Some(value) = value.filter(|v| !v.is_empty()) {
                 body[key] = Value::String(value);
             }
+        }
+
+        if let Some(location) = params.location {
+            body["location"] = to_value(&location);
+        }
+        if let Some(reply) = params.button_reply {
+            body["button_reply"] = to_value(&reply);
+        }
+        if let Some(reply) = params.list_reply {
+            body["list_reply"] = to_value(&reply);
         }
 
         self.client
