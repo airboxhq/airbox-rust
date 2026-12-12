@@ -100,6 +100,15 @@ pub struct Workspace {
     pub name: String,
 }
 
+/// Whether an event is test or live, so one address can hear both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// From the simulator, or the test event.
+    Test,
+    /// From a real channel.
+    Live,
+}
+
 /// The data of a `webhook.test` event.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -107,9 +116,11 @@ pub struct WebhookTest {
     pub message: String,
 }
 
-/// An event with its envelope: when it happened, the workspace and the typed `data`.
+/// An event with its envelope: test or live, when it happened, the workspace and the typed `data`. `mode` is `None` on
+/// events sent before 12 December 2026.
 #[derive(Clone, Debug)]
 pub struct Event<T> {
+    pub mode: Option<Mode>,
     pub timestamp: String,
     pub workspace: Workspace,
     pub data: T,
@@ -119,6 +130,7 @@ pub struct Event<T> {
 #[derive(Clone, Debug)]
 pub struct UnknownEvent {
     pub kind: String,
+    pub mode: Option<Mode>,
     pub timestamp: String,
     pub workspace: Workspace,
     pub data: Value,
@@ -151,6 +163,17 @@ impl WebhookEvent {
             WebhookEvent::ChannelUpdated(_) => "channel.updated",
             WebhookEvent::WebhookTest(_) => "webhook.test",
             WebhookEvent::Unknown(event) => &event.kind,
+        }
+    }
+
+    /// Whether the event is test or live.
+    pub fn mode(&self) -> Option<Mode> {
+        match self {
+            WebhookEvent::MessageReceived(event) => event.mode,
+            WebhookEvent::MessageStatus(event) | WebhookEvent::MessageRefused(event) => event.mode,
+            WebhookEvent::ChannelUpdated(event) => event.mode,
+            WebhookEvent::WebhookTest(event) => event.mode,
+            WebhookEvent::Unknown(event) => event.mode,
         }
     }
 
@@ -309,6 +332,8 @@ fn key(secret: Option<&str>) -> Result<Vec<u8>, WebhookError> {
 struct Envelope {
     #[serde(rename = "type")]
     kind: String,
+    #[serde(default, deserialize_with = "mode")]
+    mode: Option<Mode>,
     #[serde(default)]
     timestamp: String,
     #[serde(default)]
@@ -317,21 +342,36 @@ struct Envelope {
     data: Value,
 }
 
+/// A mode this version does not know reads as `None`, so it never refuses an event.
+fn mode<'de, D>(deserializer: D) -> Result<Option<Mode>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(match Option::<String>::deserialize(deserializer)?.as_deref() {
+        Some("test") => Some(Mode::Test),
+        Some("live") => Some(Mode::Live),
+        _ => None,
+    })
+}
+
 fn parse(payload: &[u8]) -> Result<WebhookEvent, WebhookError> {
     let envelope: Envelope = serde_json::from_slice(payload).map_err(WebhookError::Body)?;
     let Envelope {
         kind,
+        mode,
         timestamp,
         workspace,
         data,
     } = envelope;
 
     fn event<T: DeserializeOwned>(
+        mode: Option<Mode>,
         timestamp: String,
         workspace: Workspace,
         data: Value,
     ) -> Result<Event<T>, WebhookError> {
         Ok(Event {
+            mode,
             timestamp,
             workspace,
             data: serde_json::from_value(data).map_err(WebhookError::Body)?,
@@ -339,13 +379,16 @@ fn parse(payload: &[u8]) -> Result<WebhookEvent, WebhookError> {
     }
 
     Ok(match kind.as_str() {
-        "message.received" => WebhookEvent::MessageReceived(event(timestamp, workspace, data)?),
-        "message.status" => WebhookEvent::MessageStatus(event(timestamp, workspace, data)?),
-        "message.refused" => WebhookEvent::MessageRefused(event(timestamp, workspace, data)?),
-        "channel.updated" => WebhookEvent::ChannelUpdated(event(timestamp, workspace, data)?),
-        "webhook.test" => WebhookEvent::WebhookTest(event(timestamp, workspace, data)?),
+        "message.received" => {
+            WebhookEvent::MessageReceived(event(mode, timestamp, workspace, data)?)
+        }
+        "message.status" => WebhookEvent::MessageStatus(event(mode, timestamp, workspace, data)?),
+        "message.refused" => WebhookEvent::MessageRefused(event(mode, timestamp, workspace, data)?),
+        "channel.updated" => WebhookEvent::ChannelUpdated(event(mode, timestamp, workspace, data)?),
+        "webhook.test" => WebhookEvent::WebhookTest(event(mode, timestamp, workspace, data)?),
         _ => WebhookEvent::Unknown(UnknownEvent {
             kind,
+            mode,
             timestamp,
             workspace,
             data,

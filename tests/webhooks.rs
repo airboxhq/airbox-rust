@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use airboxhq::webhooks::{self, WebhookError, WebhookEvent};
+use airboxhq::webhooks::{self, Mode, WebhookError, WebhookEvent};
 use airboxhq::Airbox;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use hmac::{Hmac, Mac};
@@ -52,6 +52,7 @@ fn headers(body: &str) -> HashMap<String, String> {
 fn envelope(kind: &str, data: Value) -> String {
     json!({
         "type": kind,
+        "mode": "live",
         "timestamp": "2026-10-09T09:30:00+00:00",
         "workspace": { "id": "ws_1", "name": "Smile Clinic" },
         "data": data,
@@ -88,6 +89,7 @@ fn the_fixed_vector_verifies() {
         WebhookEvent::WebhookTest(event) => {
             assert!(!event.data.message.is_empty());
             assert_eq!(event.workspace.name, "Smile Clinic");
+            assert_eq!(event.mode, None);
         }
         other => panic!("unexpected {other:?}"),
     }
@@ -120,6 +122,7 @@ fn each_event_parses_to_its_type() {
     match webhooks::verify(body.as_bytes(), &headers(&body), Some(SECRET)).unwrap() {
         WebhookEvent::MessageReceived(event) => {
             assert_eq!(event.timestamp, "2026-10-09T09:30:00+00:00");
+            assert_eq!(event.mode, Some(Mode::Live));
             assert_eq!(event.workspace.id, "ws_1");
             assert_eq!(event.data.kind, "voice");
             assert_eq!(event.data.from, "");
@@ -167,6 +170,7 @@ fn each_event_parses_to_its_type() {
     let body = test_body();
     let event = webhooks::verify(body.as_bytes(), &headers(&body), Some(SECRET)).unwrap();
     assert_eq!(event.kind(), "webhook.test");
+    assert_eq!(event.mode(), Some(Mode::Live));
     assert_eq!(event.workspace().name, "Smile Clinic");
     assert!(matches!(event, WebhookEvent::WebhookTest(e) if e.data.message == "Hello"));
 }
@@ -178,6 +182,7 @@ fn an_unknown_type_gives_the_generic_event() {
     match webhooks::verify(body.as_bytes(), &headers(&body), Some(SECRET)).unwrap() {
         WebhookEvent::Unknown(event) => {
             assert_eq!(event.kind, "template.approved");
+            assert_eq!(event.mode, Some(Mode::Live));
             assert_eq!(event.data, json!({ "name": "order_ready" }));
         }
         other => panic!("unexpected {other:?}"),

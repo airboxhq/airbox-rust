@@ -174,7 +174,7 @@ match webhooks::verify(&body, &headers, secret.as_deref()) {
 
 `body` is a `&[u8]`. `headers` is any iterator of name and value pairs, such as a `reqwest::header::HeaderMap`. Names are matched without regard to case. The secret starts with `whsec_`, and `None` reads `AIRBOX_WEBHOOK_SECRET`. `client.webhooks().verify(...)` does the same. An event more than 5 minutes off your clock is refused, and `webhooks::verify_with_tolerance` changes that.
 
-Each event type is a variant of `WebhookEvent`, holding the `timestamp`, the `workspace` and its typed `data`:
+Each event type is a variant of `WebhookEvent`, holding the `mode`, the `timestamp`, the `workspace` and its typed `data`. `mode` is `Some(webhooks::Mode::Test)` for the simulator and the test event, `Some(webhooks::Mode::Live)` for real channels, so one address can hear both. It is `None` on events sent before 12 December 2026:
 
 | Type | Variant | Data |
 | -- | -- | -- |
