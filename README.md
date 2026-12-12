@@ -2,7 +2,7 @@
 
 Send WhatsApp and Instagram messages with [Airbox](https://airboxhq.dev) from Rust: one REST API for both.
 
-The [docs](https://airboxhq.dev/docs) cover every call, and [llms-full.txt](https://airboxhq.dev/llms-full.txt) gives a coding agent the whole API in one file.
+The [docs](https://airboxhq.dev/docs) cover the API, [this SDK's page](https://airboxhq.dev/docs/sdks/rust) shows every call in it with its endpoint, and [llms-full.txt](https://airboxhq.dev/llms-full.txt) gives a coding agent the whole API in one file.
 
 ## Install
 
