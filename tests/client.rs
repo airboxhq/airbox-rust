@@ -95,7 +95,7 @@ fn serve_json(status: u16, body: Value) -> (Airbox, JoinHandle<Captured>) {
 
 fn assert_common(request: &Captured) {
     assert_eq!(request.header("authorization"), Some("Bearer ak_test_123"));
-    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.6.0"));
+    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.7.0"));
 }
 
 #[tokio::test]

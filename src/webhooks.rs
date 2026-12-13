@@ -116,10 +116,12 @@ pub struct WebhookTest {
     pub message: String,
 }
 
-/// An event with its envelope: test or live, when it happened, the workspace and the typed `data`. `mode` is `None` on
-/// events sent before 12 December 2026.
+/// An event with its envelope: its id, test or live, when it happened, the workspace and the typed `data`. `id` is the
+/// `webhook-id` header, the same on every retry, so skip an id you have handled. `mode` is `None` on events sent before
+/// 12 December 2026.
 #[derive(Clone, Debug)]
 pub struct Event<T> {
+    pub id: String,
     pub mode: Option<Mode>,
     pub timestamp: String,
     pub workspace: Workspace,
@@ -129,6 +131,7 @@ pub struct Event<T> {
 /// An event of a type this SDK does not know yet, with its raw `data`. A new event never breaks a receiver.
 #[derive(Clone, Debug)]
 pub struct UnknownEvent {
+    pub id: String,
     pub kind: String,
     pub mode: Option<Mode>,
     pub timestamp: String,
@@ -154,6 +157,17 @@ pub enum WebhookEvent {
 }
 
 impl WebhookEvent {
+    /// The event's `webhook-id` header, the same on every retry, so skip an id you have handled.
+    pub fn id(&self) -> &str {
+        match self {
+            WebhookEvent::MessageReceived(event) => &event.id,
+            WebhookEvent::MessageStatus(event) | WebhookEvent::MessageRefused(event) => &event.id,
+            WebhookEvent::ChannelUpdated(event) => &event.id,
+            WebhookEvent::WebhookTest(event) => &event.id,
+            WebhookEvent::Unknown(event) => &event.id,
+        }
+    }
+
     /// The event's `type`, such as `message.received`.
     pub fn kind(&self) -> &str {
         match self {
@@ -298,7 +312,7 @@ where
         return Err(WebhookError::NoMatchingSignature);
     }
 
-    parse(payload)
+    parse(id, payload)
 }
 
 fn key(secret: Option<&str>) -> Result<Vec<u8>, WebhookError> {
@@ -354,7 +368,7 @@ where
     })
 }
 
-fn parse(payload: &[u8]) -> Result<WebhookEvent, WebhookError> {
+fn parse(id: String, payload: &[u8]) -> Result<WebhookEvent, WebhookError> {
     let envelope: Envelope = serde_json::from_slice(payload).map_err(WebhookError::Body)?;
     let Envelope {
         kind,
@@ -365,12 +379,14 @@ fn parse(payload: &[u8]) -> Result<WebhookEvent, WebhookError> {
     } = envelope;
 
     fn event<T: DeserializeOwned>(
+        id: String,
         mode: Option<Mode>,
         timestamp: String,
         workspace: Workspace,
         data: Value,
     ) -> Result<Event<T>, WebhookError> {
         Ok(Event {
+            id,
             mode,
             timestamp,
             workspace,
@@ -380,13 +396,20 @@ fn parse(payload: &[u8]) -> Result<WebhookEvent, WebhookError> {
 
     Ok(match kind.as_str() {
         "message.received" => {
-            WebhookEvent::MessageReceived(event(mode, timestamp, workspace, data)?)
+            WebhookEvent::MessageReceived(event(id, mode, timestamp, workspace, data)?)
         }
-        "message.status" => WebhookEvent::MessageStatus(event(mode, timestamp, workspace, data)?),
-        "message.refused" => WebhookEvent::MessageRefused(event(mode, timestamp, workspace, data)?),
-        "channel.updated" => WebhookEvent::ChannelUpdated(event(mode, timestamp, workspace, data)?),
-        "webhook.test" => WebhookEvent::WebhookTest(event(mode, timestamp, workspace, data)?),
+        "message.status" => {
+            WebhookEvent::MessageStatus(event(id, mode, timestamp, workspace, data)?)
+        }
+        "message.refused" => {
+            WebhookEvent::MessageRefused(event(id, mode, timestamp, workspace, data)?)
+        }
+        "channel.updated" => {
+            WebhookEvent::ChannelUpdated(event(id, mode, timestamp, workspace, data)?)
+        }
+        "webhook.test" => WebhookEvent::WebhookTest(event(id, mode, timestamp, workspace, data)?),
         _ => WebhookEvent::Unknown(UnknownEvent {
+            id,
             kind,
             mode,
             timestamp,

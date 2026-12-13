@@ -90,6 +90,7 @@ fn the_fixed_vector_verifies() {
             assert!(!event.data.message.is_empty());
             assert_eq!(event.workspace.name, "Smile Clinic");
             assert_eq!(event.mode, None);
+            assert_eq!(event.id, "msg_test_1");
         }
         other => panic!("unexpected {other:?}"),
     }
@@ -121,6 +122,7 @@ fn each_event_parses_to_its_type() {
     );
     match webhooks::verify(body.as_bytes(), &headers(&body), Some(SECRET)).unwrap() {
         WebhookEvent::MessageReceived(event) => {
+            assert_eq!(event.id, "msg_1");
             assert_eq!(event.timestamp, "2026-10-09T09:30:00+00:00");
             assert_eq!(event.mode, Some(Mode::Live));
             assert_eq!(event.workspace.id, "ws_1");
@@ -170,6 +172,7 @@ fn each_event_parses_to_its_type() {
     let body = test_body();
     let event = webhooks::verify(body.as_bytes(), &headers(&body), Some(SECRET)).unwrap();
     assert_eq!(event.kind(), "webhook.test");
+    assert_eq!(event.id(), "msg_1");
     assert_eq!(event.mode(), Some(Mode::Live));
     assert_eq!(event.workspace().name, "Smile Clinic");
     assert!(matches!(event, WebhookEvent::WebhookTest(e) if e.data.message == "Hello"));
@@ -182,6 +185,7 @@ fn an_unknown_type_gives_the_generic_event() {
     match webhooks::verify(body.as_bytes(), &headers(&body), Some(SECRET)).unwrap() {
         WebhookEvent::Unknown(event) => {
             assert_eq!(event.kind, "template.approved");
+            assert_eq!(event.id, "msg_1");
             assert_eq!(event.mode, Some(Mode::Live));
             assert_eq!(event.data, json!({ "name": "order_ready" }));
         }

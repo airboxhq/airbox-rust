@@ -174,7 +174,7 @@ match webhooks::verify(&body, &headers, secret.as_deref()) {
 
 `body` is a `&[u8]`. `headers` is any iterator of name and value pairs, such as a `reqwest::header::HeaderMap`. Names are matched without regard to case. The secret starts with `whsec_`, and `None` reads `AIRBOX_WEBHOOK_SECRET`. `client.webhooks().verify(...)` does the same. An event more than 5 minutes off your clock is refused, and `webhooks::verify_with_tolerance` changes that.
 
-Each event type is a variant of `WebhookEvent`, holding the `mode`, the `timestamp`, the `workspace` and its typed `data`. `mode` is `Some(webhooks::Mode::Test)` for the simulator and the test event, `Some(webhooks::Mode::Live)` for real channels, so one address can hear both. It is `None` on events sent before 12 December 2026:
+Each event type is a variant of `WebhookEvent`, holding the `id`, the `mode`, the `timestamp`, the `workspace` and its typed `data`. `id` is the `webhook-id` header, the same on every retry, so skip an id you have handled, and `id()` reads it from any variant. `mode` is `Some(webhooks::Mode::Test)` for the simulator and the test event, `Some(webhooks::Mode::Live)` for real channels, so one address can hear both. It is `None` on events sent before 12 December 2026:
 
 | Type | Variant | Data |
 | -- | -- | -- |
@@ -184,7 +184,7 @@ Each event type is a variant of `WebhookEvent`, holding the `mode`, the `timesta
 | `channel.updated` | `ChannelUpdated` | `Channel` |
 | `webhook.test` | `WebhookTest` | `WebhookTest` |
 
-A type this version does not know is `WebhookEvent::Unknown` with its `kind` and raw `data`, so a new event never breaks your receiver. Answer 2xx within 5 seconds, and drop an event whose `webhook-id` you already took. The [webhook docs](https://airboxhq.dev/docs/webhooks) list every field.
+A type this version does not know is `WebhookEvent::Unknown` with its `kind` and raw `data`, so a new event never breaks your receiver. Answer 2xx within 5 seconds. The [webhook docs](https://airboxhq.dev/docs/webhooks) list every field.
 
 To try a receiver on your computer, the [Airbox CLI](https://github.com/airboxhq/cli) forwards your workspace's test events to it, signed as Airbox signs them. It takes a test key from `AIRBOX_API_KEY` and saves the listen secret as `AIRBOX_WEBHOOK_SECRET` in `.env`:
 
