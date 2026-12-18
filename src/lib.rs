@@ -32,10 +32,10 @@ pub mod models;
 pub mod webhooks;
 
 use models::{
-    Buttons, Channel, Consent, Contact, ContactPage, ConversationPage, Inbound, InboundMessage,
-    List, ListContacts, ListMessages, Location, Media, SendAudio, SendButtons, SendDocument,
-    SendImage, SendList, SendLocation, SendMessage, SendTemplate, SendText, SendVideo, SendVoice,
-    Template, Upload,
+    Buttons, Channel, Consent, Contact, ContactPage, ConversationPage, Edit, Inbound,
+    InboundMessage, List, ListContacts, ListMessages, Location, Media, Reaction, SendAudio,
+    SendButtons, SendDocument, SendImage, SendList, SendLocation, SendMessage, SendTemplate,
+    SendText, SendVideo, SendVoice, Template, TestEdit, TestReaction, Upload,
 };
 
 /// The production API. `AIRBOX_BASE_URL` in the environment points the client elsewhere.
