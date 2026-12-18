@@ -325,6 +325,28 @@ pub struct Inbound {
     pub button_reply: Option<ButtonOption>,
     /// Answers the last list the test key sent the number.
     pub list_reply: Option<ListRow>,
+    /// Makes a text an answer to an Instagram story.
+    pub reply_to: Option<ReplyTo>,
+}
+
+/// A made-up customer's reaction for `TestCalls::reaction`. Leave `emoji` out to take a reaction back.
+#[derive(Clone, Debug, Default)]
+pub struct TestReaction {
+    pub from: String,
+    /// The `id` of the message reacted to, one the customer wrote or one you sent.
+    pub message_id: String,
+    pub emoji: Option<String>,
+    /// `added`, or `removed` to take the reaction back. `added` when left out.
+    pub action: Option<String>,
+}
+
+/// A made-up customer's edit of a text they wrote, for `TestCalls::edit`.
+#[derive(Clone, Debug, Default)]
+pub struct TestEdit {
+    pub from: String,
+    /// The `id` of the text message to edit.
+    pub message_id: String,
+    pub text: String,
 }
 
 /// Filters for `Contacts::list`. A field left `None` is not sent.
@@ -403,6 +425,55 @@ pub struct InboundMessage {
     pub list_reply: Option<ListReply>,
     pub received_at: String,
     pub free_text_until: Option<String>,
+    /// The Instagram story the message answers, `None` when it answers none.
+    pub reply_to: Option<ReplyTo>,
+    /// When the customer last edited the message, `None` when they never did. `text` then holds the new text.
+    pub edited_at: Option<String>,
+}
+
+/// What a message answers that is not a message of yours: an Instagram story, with `kind` `story`. The `url` expires
+/// and is `None` when Meta sent none, so save what you need from the story when the message arrives.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReplyTo {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub id: String,
+    pub url: Option<String>,
+}
+
+/// A customer's reaction to a message, from a `message.reaction` event or a test call. `message_id` is `None` when the
+/// message is not one Airbox has. `emoji` is empty when `action` is `removed`. `channel` is `whatsapp`, `instagram` or
+/// `simulator`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Reaction {
+    pub message_id: Option<String>,
+    pub contact_id: String,
+    pub from: Option<String>,
+    pub user_id: Option<String>,
+    pub username: Option<String>,
+    pub channel: String,
+    pub emoji: String,
+    /// `added` or `removed`.
+    pub action: String,
+    pub reacted_at: String,
+}
+
+/// A customer's edit of a message, from a `message.edited` event or a test call. `id` is the edited message's id and
+/// `edit_count` counts its edits, this one included.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Edit {
+    pub id: String,
+    pub contact_id: String,
+    pub from: Option<String>,
+    pub user_id: Option<String>,
+    pub username: Option<String>,
+    pub channel: String,
+    pub text: String,
+    pub edit_count: u32,
+    pub edited_at: String,
 }
 
 /// A place a customer shared. `name`, `address` and `url` are `None` when WhatsApp gives none.
@@ -643,6 +714,8 @@ pub struct ConversationMessage {
     pub name: String,
     pub received_at: String,
     pub free_text_until: Option<String>,
+    pub reply_to: Option<ReplyTo>,
+    pub edited_at: Option<String>,
 
     #[serde(deserialize_with = "null_as_default")]
     pub to: String,

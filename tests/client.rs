@@ -95,7 +95,7 @@ fn serve_json(status: u16, body: Value) -> (Airbox, JoinHandle<Captured>) {
 
 fn assert_common(request: &Captured) {
     assert_eq!(request.header("authorization"), Some("Bearer ak_test_123"));
-    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.8.0"));
+    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.9.0"));
 }
 
 #[tokio::test]
@@ -369,6 +369,166 @@ async fn test_inbound_tap() {
         message.button_reply.unwrap().reply_to.as_deref(),
         Some("m1")
     );
+}
+
+#[tokio::test]
+async fn test_inbound_story_reply_and_edited_message() {
+    let (client, server) = serve_json(
+        201,
+        json!({
+            "id": "i3", "type": "text", "text": { "body": "Nice" },
+            "reply_to": { "type": "story", "id": "st1", "url": null }, "edited_at": null
+        }),
+    );
+
+    let message = client
+        .test()
+        .inbound(Inbound {
+            from: "+77011234567".into(),
+            text: "Nice".into(),
+            reply_to: Some(ReplyTo {
+                kind: "story".into(),
+                id: "st1".into(),
+                url: None,
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(
+        server.join().unwrap().json(),
+        json!({
+            "from": "+77011234567", "text": { "body": "Nice" },
+            "reply_to": { "type": "story", "id": "st1", "url": null }
+        })
+    );
+    let story = message.reply_to.unwrap();
+    assert_eq!((story.kind.as_str(), story.id.as_str(), story.url), ("story", "st1", None));
+    assert_eq!(message.edited_at, None);
+}
+
+#[tokio::test]
+async fn a_conversation_message_carries_reply_to_and_edited_at() {
+    let (client, server) = serve_json(
+        200,
+        json!({
+            "data": [{
+                "direction": "inbound", "id": "m1", "contact_id": "c1", "from": "ig1", "name": null,
+                "channel": "instagram", "type": "text", "text": { "body": "New" },
+                "reply_to": { "type": "story", "id": "st1", "url": "https://example.com/s" },
+                "edited_at": "2026-10-09T09:31:00+00:00",
+                "received_at": "2026-10-09T09:28:00+00:00", "free_text_until": null
+            }],
+            "has_more": false
+        }),
+    );
+
+    let page = client
+        .contacts()
+        .list_messages("c1", ListMessages::default())
+        .await
+        .unwrap();
+    server.join().unwrap();
+
+    let message = &page.data[0];
+    assert_eq!(message.reply_to.as_ref().unwrap().id, "st1");
+    assert_eq!(
+        message.edited_at.as_deref(),
+        Some("2026-10-09T09:31:00+00:00")
+    );
+}
+
+#[tokio::test]
+async fn test_reaction() {
+    let (client, server) = serve_json(
+        201,
+        json!({
+            "message_id": "m1", "contact_id": "c1", "from": "+77011234567", "user_id": null,
+            "username": null, "channel": "simulator", "emoji": "x", "action": "added",
+            "reacted_at": "2026-10-09T09:30:00+00:00"
+        }),
+    );
+
+    let reaction = client
+        .test()
+        .reaction(TestReaction {
+            from: "+77011234567".into(),
+            message_id: "m1".into(),
+            emoji: Some("x".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    let request = server.join().unwrap();
+    assert_eq!(
+        (request.method.as_str(), request.path.as_str()),
+        ("POST", "/v1/test/inbound")
+    );
+    assert_common(&request);
+    assert_eq!(
+        request.json(),
+        json!({ "from": "+77011234567", "type": "reaction", "reaction": { "message_id": "m1", "emoji": "x" } })
+    );
+    assert_eq!(reaction.message_id.as_deref(), Some("m1"));
+    assert_eq!((reaction.action.as_str(), reaction.channel.as_str()), ("added", "simulator"));
+
+    let (client, server) = serve_json(
+        201,
+        json!({
+            "message_id": null, "contact_id": "c1", "from": "+77011234567", "user_id": null,
+            "username": null, "channel": "simulator", "emoji": "", "action": "removed",
+            "reacted_at": "2026-10-09T09:30:00+00:00"
+        }),
+    );
+    let reaction = client
+        .test()
+        .reaction(TestReaction {
+            from: "+77011234567".into(),
+            message_id: "m1".into(),
+            action: Some("removed".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        server.join().unwrap().json(),
+        json!({ "from": "+77011234567", "type": "reaction", "reaction": { "message_id": "m1", "action": "removed" } })
+    );
+    assert_eq!(reaction.message_id, None);
+    assert_eq!((reaction.action.as_str(), reaction.emoji.as_str()), ("removed", ""));
+}
+
+#[tokio::test]
+async fn test_edit() {
+    let (client, server) = serve_json(
+        201,
+        json!({
+            "id": "m1", "contact_id": "c1", "from": "+77011234567", "user_id": null, "username": null,
+            "channel": "simulator", "text": "New", "edit_count": 2, "edited_at": "2026-10-09T09:30:00+00:00"
+        }),
+    );
+
+    let edit = client
+        .test()
+        .edit(TestEdit {
+            from: "+77011234567".into(),
+            message_id: "m1".into(),
+            text: "New".into(),
+        })
+        .await
+        .unwrap();
+
+    let request = server.join().unwrap();
+    assert_eq!(request.path, "/v1/test/inbound");
+    assert_common(&request);
+    assert_eq!(
+        request.json(),
+        json!({ "from": "+77011234567", "type": "edit", "edit": { "message_id": "m1", "text": "New" } })
+    );
+    assert_eq!((edit.id.as_str(), edit.text.as_str(), edit.edit_count), ("m1", "New", 2));
+    assert_eq!(edit.edited_at, "2026-10-09T09:30:00+00:00");
 }
 
 #[tokio::test]

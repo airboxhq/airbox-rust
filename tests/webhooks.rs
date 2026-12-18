@@ -135,6 +135,52 @@ fn each_event_parses_to_its_type() {
         other => panic!("unexpected {other:?}"),
     }
 
+    let body = envelope(
+        "message.reaction",
+        json!({
+            "message_id": null, "contact_id": "c1", "from": "+77011234567", "user_id": null,
+            "username": null, "channel": "whatsapp", "emoji": "x", "action": "added",
+            "reacted_at": "2026-10-09T09:30:00+00:00",
+        }),
+    );
+    let event = webhooks::verify(body.as_bytes(), &headers(&body), Some(SECRET)).unwrap();
+    assert_eq!(event.kind(), "message.reaction");
+    assert_eq!(event.id(), "msg_1");
+    assert_eq!(event.mode(), Some(Mode::Live));
+    assert_eq!(event.workspace().id, "ws_1");
+    match event {
+        WebhookEvent::MessageReaction(event) => {
+            assert_eq!(event.data.message_id, None);
+            assert_eq!(event.data.emoji, "x");
+            assert_eq!(event.data.action, "added");
+            assert_eq!(event.data.from.as_deref(), Some("+77011234567"));
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+
+    let body = envelope(
+        "message.edited",
+        json!({
+            "id": "m1", "contact_id": "c1", "from": null, "user_id": null, "username": null,
+            "channel": "instagram", "text": "New", "edit_count": 1,
+            "edited_at": "2026-10-09T09:30:00+00:00",
+        }),
+    );
+    let event = webhooks::verify(body.as_bytes(), &headers(&body), Some(SECRET)).unwrap();
+    assert_eq!(event.kind(), "message.edited");
+    assert_eq!(event.id(), "msg_1");
+    assert_eq!(event.mode(), Some(Mode::Live));
+    assert_eq!(event.workspace().id, "ws_1");
+    match event {
+        WebhookEvent::MessageEdited(event) => {
+            assert_eq!(event.data.id, "m1");
+            assert_eq!(event.data.text, "New");
+            assert_eq!(event.data.edit_count, 1);
+            assert_eq!(event.data.from, None);
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+
     let body = envelope("message.status", message.clone());
     match webhooks::verify(body.as_bytes(), &headers(&body), Some(SECRET)).unwrap() {
         WebhookEvent::MessageStatus(event) => {

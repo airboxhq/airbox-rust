@@ -633,9 +633,46 @@ impl TestCalls<'_> {
         if let Some(reply) = params.list_reply {
             body["list_reply"] = to_value(&reply);
         }
+        if let Some(reply_to) = params.reply_to {
+            body["reply_to"] = to_value(&reply_to);
+        }
 
         self.client
             .request_as(reqwest::Method::POST, "/test/inbound", Some(body))
+            .await
+    }
+
+    /// Writes a reaction as a customer. Only a test key may call it.
+    pub async fn reaction(&self, params: TestReaction) -> Result<Reaction, Error> {
+        let mut reaction = json!({ "message_id": params.message_id });
+
+        for (key, value) in [("emoji", params.emoji), ("action", params.action)] {
+            if let Some(value) = value.filter(|v| !v.is_empty()) {
+                reaction[key] = Value::String(value);
+            }
+        }
+
+        self.client
+            .request_as(
+                reqwest::Method::POST,
+                "/test/inbound",
+                Some(json!({ "from": params.from, "type": "reaction", "reaction": reaction })),
+            )
+            .await
+    }
+
+    /// Writes an edit as a customer of a text they wrote. Only a test key may call it.
+    pub async fn edit(&self, params: TestEdit) -> Result<Edit, Error> {
+        self.client
+            .request_as(
+                reqwest::Method::POST,
+                "/test/inbound",
+                Some(json!({
+                    "from": params.from,
+                    "type": "edit",
+                    "edit": { "message_id": params.message_id, "text": params.text },
+                })),
+            )
             .await
     }
 }

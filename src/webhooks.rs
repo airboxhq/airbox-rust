@@ -22,7 +22,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use sha2::Sha256;
 
-use crate::models::{Channel, InboundMessage, Message};
+use crate::models::{Channel, Edit, InboundMessage, Message, Reaction};
 
 /// How far the `webhook-timestamp` may sit from your clock, in either direction.
 pub const DEFAULT_TOLERANCE: Duration = Duration::from_secs(300);
@@ -144,6 +144,10 @@ pub struct UnknownEvent {
 pub enum WebhookEvent {
     /// `message.received`: a customer wrote to you.
     MessageReceived(Event<InboundMessage>),
+    /// `message.reaction`: a customer reacted to a message, or took the reaction back.
+    MessageReaction(Event<Reaction>),
+    /// `message.edited`: a customer edited a message.
+    MessageEdited(Event<Edit>),
     /// `message.status`: a message you sent moved on, for example to `delivered`.
     MessageStatus(Event<Message>),
     /// `message.refused`: a message you sent was refused, and `error` says why.
@@ -161,6 +165,8 @@ impl WebhookEvent {
     pub fn id(&self) -> &str {
         match self {
             WebhookEvent::MessageReceived(event) => &event.id,
+            WebhookEvent::MessageReaction(event) => &event.id,
+            WebhookEvent::MessageEdited(event) => &event.id,
             WebhookEvent::MessageStatus(event) | WebhookEvent::MessageRefused(event) => &event.id,
             WebhookEvent::ChannelUpdated(event) => &event.id,
             WebhookEvent::WebhookTest(event) => &event.id,
@@ -172,6 +178,8 @@ impl WebhookEvent {
     pub fn kind(&self) -> &str {
         match self {
             WebhookEvent::MessageReceived(_) => "message.received",
+            WebhookEvent::MessageReaction(_) => "message.reaction",
+            WebhookEvent::MessageEdited(_) => "message.edited",
             WebhookEvent::MessageStatus(_) => "message.status",
             WebhookEvent::MessageRefused(_) => "message.refused",
             WebhookEvent::ChannelUpdated(_) => "channel.updated",
@@ -184,6 +192,8 @@ impl WebhookEvent {
     pub fn mode(&self) -> Option<Mode> {
         match self {
             WebhookEvent::MessageReceived(event) => event.mode,
+            WebhookEvent::MessageReaction(event) => event.mode,
+            WebhookEvent::MessageEdited(event) => event.mode,
             WebhookEvent::MessageStatus(event) | WebhookEvent::MessageRefused(event) => event.mode,
             WebhookEvent::ChannelUpdated(event) => event.mode,
             WebhookEvent::WebhookTest(event) => event.mode,
@@ -195,6 +205,8 @@ impl WebhookEvent {
     pub fn workspace(&self) -> &Workspace {
         match self {
             WebhookEvent::MessageReceived(event) => &event.workspace,
+            WebhookEvent::MessageReaction(event) => &event.workspace,
+            WebhookEvent::MessageEdited(event) => &event.workspace,
             WebhookEvent::MessageStatus(event) | WebhookEvent::MessageRefused(event) => {
                 &event.workspace
             }
@@ -397,6 +409,12 @@ fn parse(id: String, payload: &[u8]) -> Result<WebhookEvent, WebhookError> {
     Ok(match kind.as_str() {
         "message.received" => {
             WebhookEvent::MessageReceived(event(id, mode, timestamp, workspace, data)?)
+        }
+        "message.reaction" => {
+            WebhookEvent::MessageReaction(event(id, mode, timestamp, workspace, data)?)
+        }
+        "message.edited" => {
+            WebhookEvent::MessageEdited(event(id, mode, timestamp, workspace, data)?)
         }
         "message.status" => {
             WebhookEvent::MessageStatus(event(id, mode, timestamp, workspace, data)?)

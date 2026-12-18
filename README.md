@@ -156,6 +156,8 @@ let message = client
 
 Only a test key may call it. A live key gets `test_key_required`.
 
+`reply_to: Some(ReplyTo { kind: "story".into(), id: "st1".into(), url: None })` on a text makes it an answer to an Instagram story. `client.test().reaction(TestReaction { from, message_id, emoji: Some("👍".into()), ..Default::default() })` writes a reaction and returns a `Reaction`, and `client.test().edit(TestEdit { from, message_id, text })` writes an edit of a text and returns an `Edit`.
+
 ## Webhooks
 
 Airbox signs every event it sends to your webhook address. `airboxhq::webhooks::verify` checks the signature and the age, then returns the event typed. It needs no API key and no `Airbox` client, so a receiver can use it alone. Pass the raw body exactly as received, never re-encoded JSON.
@@ -181,10 +183,14 @@ Each event type is a variant of `WebhookEvent`, holding the `id`, the `mode`, th
 | Type | Variant | Data |
 | -- | -- | -- |
 | `message.received` | `MessageReceived` | `InboundMessage` |
+| `message.reaction` | `MessageReaction` | `Reaction` |
+| `message.edited` | `MessageEdited` | `Edit` |
 | `message.status` | `MessageStatus` | `Message` |
 | `message.refused` | `MessageRefused` | `Message` |
 | `channel.updated` | `ChannelUpdated` | `Channel` |
 | `webhook.test` | `WebhookTest` | `WebhookTest` |
+
+A message that answers an Instagram story has `reply_to` with the story's `id` and `url`, and one the customer edited has `edited_at` and the new text. Both are `None` otherwise.
 
 A type this version does not know is `WebhookEvent::Unknown` with its `kind` and raw `data`, so a new event never breaks your receiver. Answer 2xx within 5 seconds. The [webhook docs](https://airboxhq.dev/docs/webhooks) list every field.
 
