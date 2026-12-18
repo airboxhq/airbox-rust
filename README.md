@@ -24,6 +24,8 @@ Every call is async and returns `Result<_, airboxhq::Error>`.
 
 ## Messages
 
+`to` takes a phone in E.164, a WhatsApp `user_id` such as `KZ.13491208655302741918` or an Instagram id. A WhatsApp customer who shares no number has an empty `from` on their message and a `user_id` to answer by. A `user_id` that has not written yet gets `recipient_unknown`, and a message that needs a phone, such as an authentication template, gets `phone_required`.
+
 ```rust
 use airboxhq::models::*;
 

@@ -95,7 +95,7 @@ fn serve_json(status: u16, body: Value) -> (Airbox, JoinHandle<Captured>) {
 
 fn assert_common(request: &Captured) {
     assert_eq!(request.header("authorization"), Some("Bearer ak_test_123"));
-    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.7.0"));
+    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.8.0"));
 }
 
 #[tokio::test]
@@ -768,6 +768,45 @@ async fn contacts_get_not_found() {
 }
 
 #[tokio::test]
+async fn a_conversation_page_reads_nulls_of_a_customer_with_no_number() {
+    let (client, server) = serve_json(
+        200,
+        json!({
+            "data": [
+                {
+                    "direction": "outbound", "id": "m2", "to": null, "user_id": "KZ.13491208655302741918",
+                    "username": null, "contact_id": "c1", "channel": "whatsapp", "type": "text",
+                    "text": { "body": "Готов" }, "status": "sent", "error": null, "sent_by": "api",
+                    "created_at": "2026-10-09T09:30:00+00:00", "sent_at": "2026-10-09T09:30:00+00:00",
+                    "delivered_at": null, "read_at": null
+                },
+                {
+                    "direction": "inbound", "id": "m1", "contact_id": "c1", "from": null,
+                    "user_id": "KZ.13491208655302741918", "username": "asel.smile", "name": null,
+                    "channel": "whatsapp", "type": "text", "text": { "body": "Когда?" },
+                    "received_at": "2026-10-09T09:28:00+00:00", "free_text_until": null
+                }
+            ],
+            "has_more": false
+        }),
+    );
+
+    let page = client
+        .contacts()
+        .list_messages("c1", ListMessages::default())
+        .await
+        .unwrap();
+    server.join().unwrap();
+
+    let (out, inc) = (&page.data[0], &page.data[1]);
+    assert_eq!(out.to, "");
+    assert_eq!(out.user_id.as_deref(), Some("KZ.13491208655302741918"));
+    assert_eq!((inc.from.as_str(), inc.name.as_str()), ("", ""));
+    assert_eq!(inc.user_id.as_deref(), Some("KZ.13491208655302741918"));
+    assert_eq!(inc.username.as_deref(), Some("asel.smile"));
+}
+
+#[tokio::test]
 async fn contacts_list_messages() {
     let (client, server) = serve_json(
         200,
@@ -931,6 +970,52 @@ async fn channels_list() {
     assert_eq!(
         channels[1].limits.as_ref().unwrap().new_customers_per_day,
         None
+    );
+}
+
+#[tokio::test]
+async fn a_customer_with_no_number_is_read_and_answered_by_user_id() {
+    let (client, server) = serve_json(
+        201,
+        json!({
+            "id": "i2", "contact_id": "c1", "from": null, "user_id": "KZ.13491208655302741918", "username": null,
+            "name": "Asel", "channel": "whatsapp", "type": "text", "text": { "body": "Hello!" },
+            "received_at": "2026-10-09T09:30:00+00:00", "free_text_until": null
+        }),
+    );
+
+    let message = client
+        .test()
+        .inbound(Inbound {
+            from: "KZ.13491208655302741918".into(),
+            text: "Hello!".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    let request = server.join().unwrap();
+    assert_eq!(
+        request.json(),
+        json!({ "from": "KZ.13491208655302741918", "text": { "body": "Hello!" } })
+    );
+    assert_eq!(message.from, "");
+    assert_eq!(message.user_id.as_deref(), Some("KZ.13491208655302741918"));
+    assert_eq!(message.username, None);
+
+    let (client, server) = serve_json(201, json!({ "id": "m3" }));
+    client
+        .messages()
+        .send_text(SendText {
+            to: message.user_id.unwrap(),
+            body: "Hi".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        server.join().unwrap().json(),
+        json!({ "to": "KZ.13491208655302741918", "channel": "auto", "type": "text", "text": { "body": "Hi" } })
     );
 }
 

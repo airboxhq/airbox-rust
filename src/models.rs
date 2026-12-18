@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 /// The body of `POST /v1/messages`: who, on which channel, and one kind of content.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct SendMessage {
+    /// A phone in E.164 or a WhatsApp `user_id` for WhatsApp, the `from` of the customer's message for Instagram.
     pub to: String,
     pub channel: String,
     /// The message's type: `text`, `template`, `image`, `voice`, `document`, `buttons`, `list` or `location`.
@@ -311,6 +312,7 @@ pub struct Upload {
 /// A made-up customer's message for `TestCalls::inbound`. `text` is the body.
 #[derive(Clone, Debug, Default)]
 pub struct Inbound {
+    /// A phone in E.164 or a WhatsApp `user_id` such as `KZ.13491208655302741918`.
     pub from: String,
     pub text: String,
     pub name: Option<String>,
@@ -373,8 +375,14 @@ pub struct Consent {
 pub struct InboundMessage {
     pub id: String,
     pub contact_id: String,
+    /// Empty for a WhatsApp customer whose number Meta does not show: answer them by `user_id`.
     #[serde(deserialize_with = "null_as_default")]
     pub from: String,
+    /// A WhatsApp customer's user ID from Meta, which `to` takes in place of a number. `None` on other channels and when
+    /// Meta sent none.
+    pub user_id: Option<String>,
+    /// The customer's WhatsApp username, `None` when they have none.
+    pub username: Option<String>,
     #[serde(deserialize_with = "null_as_default")]
     pub name: String,
     pub channel: String,
@@ -454,6 +462,10 @@ pub struct InboundMedia {
 pub struct Message {
     pub id: String,
     pub to: Option<String>,
+    /// The customer's WhatsApp user ID from Meta, `None` on other channels and when Meta sent none.
+    pub user_id: Option<String>,
+    /// The customer's WhatsApp username, `None` when they have none.
+    pub username: Option<String>,
     pub contact_id: Option<String>,
     pub channel: String,
     #[serde(rename = "type")]
@@ -574,7 +586,12 @@ pub struct ChannelWhatsApp {
 pub struct Contact {
     pub id: String,
     pub name: String,
+    /// `None` for a customer known only on Instagram or by a WhatsApp `user_id`.
     pub phone: Option<String>,
+    /// Their WhatsApp user ID from Meta, which `to` takes in place of a number. `None` when Meta sent none.
+    pub user_id: Option<String>,
+    /// Their WhatsApp username, `None` when they have none.
+    pub username: Option<String>,
     pub instagram_id: Option<String>,
     /// The channel the customer last wrote on: `whatsapp`, `instagram` or `simulator`.
     pub channel: Option<String>,
@@ -618,11 +635,16 @@ pub struct ConversationMessage {
     pub button_reply: Option<ButtonReply>,
     pub list_reply: Option<ListReply>,
 
+    #[serde(deserialize_with = "null_as_default")]
     pub from: String,
+    pub user_id: Option<String>,
+    pub username: Option<String>,
+    #[serde(deserialize_with = "null_as_default")]
     pub name: String,
     pub received_at: String,
     pub free_text_until: Option<String>,
 
+    #[serde(deserialize_with = "null_as_default")]
     pub to: String,
     pub status: String,
     pub error: Option<serde_json::Value>,
