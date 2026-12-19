@@ -4,7 +4,7 @@ use std::net::TcpListener;
 use std::thread::JoinHandle;
 
 use airboxhq::models::*;
-use airboxhq::{Airbox, Error};
+use airboxhq::{Airbox, AirboxAccount, Error};
 use serde_json::{json, Value};
 
 struct Captured {
@@ -95,7 +95,7 @@ fn serve_json(status: u16, body: Value) -> (Airbox, JoinHandle<Captured>) {
 
 fn assert_common(request: &Captured) {
     assert_eq!(request.header("authorization"), Some("Bearer ak_test_123"));
-    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.9.0"));
+    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.10.0"));
 }
 
 #[tokio::test]
@@ -1306,4 +1306,371 @@ async fn an_error_on_send_carries_its_code() {
 
     server.join().unwrap();
     assert!(matches!(error, Error::Api { status: 422, ref code, .. } if code == "outside_window"));
+}
+
+fn serve_account(status: u16, body: Value) -> (AirboxAccount, JoinHandle<Captured>) {
+    let (base, handle) = serve(status, "application/json", body.to_string().into_bytes());
+
+    (AirboxAccount::with_base_url("abx_acct_123", base), handle)
+}
+
+fn link_json() -> Value {
+    json!({
+        "url": "https://airboxhq.dev/connect/abc",
+        "expires_at": "2026-12-26T10:00:00Z",
+        "connected_channels": ["whatsapp"],
+        "created_at": "2026-12-19T10:00:00Z"
+    })
+}
+
+fn step_json() -> Value {
+    json!({
+        "step": "claim", "by": "person", "done": false, "title": "Claim the workspace",
+        "description": "A person claims it.", "page": "/area/claim", "url": null, "endpoint": null
+    })
+}
+
+#[tokio::test]
+async fn connect_link_create_sends_the_body_as_given_and_the_idempotency_key() {
+    let (client, server) = serve_json(201, link_json());
+
+    let link = client
+        .connect_link()
+        .create(ConnectLinkParams {
+            language: Some("en".into()),
+            phone: Some(ConnectLinkPhone {
+                display_name: Some("Takhet".into()),
+                category: Some("RETAIL".into()),
+                description: Some("Shop".into()),
+            }),
+            business: Some(ConnectLinkBusiness {
+                id: Some("123".into()),
+                country: Some("KZ".into()),
+                ..Default::default()
+            }),
+        })
+        .idempotency_key("client-1042")
+        .await
+        .unwrap();
+
+    let request = server.join().unwrap();
+    assert_eq!(
+        (request.method.as_str(), request.path.as_str()),
+        ("POST", "/v1/connect_link")
+    );
+    assert_common(&request);
+    assert_eq!(request.header("idempotency-key"), Some("client-1042"));
+    assert_eq!(request.header("content-type"), Some("application/json"));
+    assert_eq!(
+        request.json(),
+        json!({
+            "language": "en",
+            "phone": { "display_name": "Takhet", "category": "RETAIL", "description": "Shop" },
+            "business": { "id": "123", "country": "KZ" }
+        })
+    );
+    assert_eq!(link.url, "https://airboxhq.dev/connect/abc");
+    assert_eq!(link.expires_at, "2026-12-26T10:00:00Z");
+    assert_eq!(link.connected_channels, vec!["whatsapp".to_string()]);
+    assert_eq!(link.created_at, "2026-12-19T10:00:00Z");
+}
+
+#[tokio::test]
+async fn connect_link_create_with_no_params_sends_an_empty_object_and_no_key() {
+    let (client, server) = serve_json(201, link_json());
+
+    client
+        .connect_link()
+        .create(ConnectLinkParams::default())
+        .await
+        .unwrap();
+
+    let request = server.join().unwrap();
+    assert_eq!(request.json(), json!({}));
+    assert_eq!(request.header("idempotency-key"), None);
+}
+
+#[tokio::test]
+async fn connect_link_get() {
+    let (client, server) = serve_json(200, link_json());
+
+    let link = client.connect_link().get().await.unwrap();
+
+    let request = server.join().unwrap();
+    assert_eq!(
+        (request.method.as_str(), request.path.as_str()),
+        ("GET", "/v1/connect_link")
+    );
+    assert!(request.body.is_empty());
+    assert_eq!(link.url, "https://airboxhq.dev/connect/abc");
+}
+
+#[tokio::test]
+async fn connect_link_revoke_answers_with_nothing() {
+    let (base, server) = serve(204, "application/json", Vec::new());
+    let client = Airbox::with_base_url("ak_test_123", base);
+
+    client.connect_link().revoke().await.unwrap();
+
+    let request = server.join().unwrap();
+    assert_eq!(
+        (request.method.as_str(), request.path.as_str()),
+        ("DELETE", "/v1/connect_link")
+    );
+    assert_common(&request);
+}
+
+#[tokio::test]
+async fn workspace_get_reads_the_current_workspace() {
+    let (client, server) = serve_json(
+        200,
+        json!({
+            "workspace": { "id": "ws_1", "name": "Takhet" },
+            "claim_by": null,
+            "live": false,
+            "to_go_live": [step_json()]
+        }),
+    );
+
+    let workspace = client.workspace().get().await.unwrap();
+
+    let request = server.join().unwrap();
+    assert_eq!(
+        (request.method.as_str(), request.path.as_str()),
+        ("GET", "/v1/workspace")
+    );
+    assert_eq!(workspace.workspace.id, "ws_1");
+    assert_eq!(workspace.workspace.name, "Takhet");
+    assert_eq!(workspace.claim_by, None);
+    assert!(!workspace.live);
+    assert_eq!(workspace.to_go_live[0].step, "claim");
+    assert_eq!(workspace.to_go_live[0].by, "person");
+    assert!(!workspace.to_go_live[0].done);
+    assert_eq!(workspace.to_go_live[0].url, None);
+}
+
+#[test]
+#[should_panic(expected = "Use AirboxAccount for an account key")]
+fn the_workspace_client_refuses_an_account_key() {
+    let _ = Airbox::new("abx_acct_secret");
+}
+
+#[tokio::test]
+async fn a_workspace_key_required_error_carries_its_code() {
+    let (client, server) = serve_json(
+        403,
+        json!({ "error": { "code": "workspace_key_required", "message": "Use a workspace key.", "request_id": "req_w" } }),
+    );
+
+    let error = client.workspace().get().await.unwrap_err();
+
+    server.join().unwrap();
+    assert!(
+        matches!(error, Error::Api { status: 403, ref code, .. } if code == "workspace_key_required")
+    );
+}
+
+#[tokio::test]
+async fn account_get() {
+    let (account, server) = serve_account(
+        200,
+        json!({
+            "id": "acc_1", "name": "Agency", "created_at": "2026-12-01T10:00:00Z", "workspaces": 2,
+            "webhook": { "url": null, "events": ["message.received"] }
+        }),
+    );
+
+    let info = account.get().await.unwrap();
+
+    let request = server.join().unwrap();
+    assert_eq!(
+        (request.method.as_str(), request.path.as_str()),
+        ("GET", "/v1/account")
+    );
+    assert_eq!(
+        request.header("authorization"),
+        Some("Bearer abx_acct_123")
+    );
+    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.10.0"));
+    assert_eq!(info.name, "Agency");
+    assert_eq!(info.workspaces, 2);
+    assert_eq!(info.webhook.url, None);
+    assert_eq!(info.webhook.events, vec!["message.received".to_string()]);
+}
+
+#[tokio::test]
+async fn account_workspaces_list_reads_the_data_array() {
+    let (account, server) = serve_account(
+        200,
+        json!({ "data": [{ "id": "ws_1", "name": "Takhet", "live": false, "to_go_live": [step_json()] }] }),
+    );
+
+    let workspaces = account.workspaces().list().await.unwrap();
+
+    let request = server.join().unwrap();
+    assert_eq!(request.path, "/v1/account/workspaces");
+    assert_eq!(workspaces.len(), 1);
+    assert_eq!(workspaces[0].id, "ws_1");
+    assert_eq!(workspaces[0].to_go_live[0].step, "claim");
+}
+
+#[tokio::test]
+async fn account_workspaces_get_reads_the_channels() {
+    let (account, server) = serve_account(
+        200,
+        json!({
+            "id": "ws_1", "name": "Takhet", "live": false, "to_go_live": [],
+            "channels": [{ "channel": "whatsapp", "status": "connected" }]
+        }),
+    );
+
+    let workspace = account.workspaces().get("ws_1").await.unwrap();
+
+    let request = server.join().unwrap();
+    assert_eq!(request.path, "/v1/account/workspaces/ws_1");
+    assert_eq!(workspace.channels[0].channel, "whatsapp");
+    assert_eq!(workspace.channels[0].status, "connected");
+}
+
+#[tokio::test]
+async fn account_workspaces_create_returns_the_keys_once() {
+    let (account, server) = serve_account(
+        201,
+        json!({
+            "id": "ws_2", "name": "Client", "live": false, "to_go_live": [],
+            "keys": {
+                "live": { "id": "k1", "name": "live", "mode": "live", "key": "abx_live_secret", "created_at": "2026-12-19T10:00:00Z" },
+                "test": { "id": "k2", "name": "test", "mode": "test", "key": "abx_test_secret", "created_at": "2026-12-19T10:00:00Z" }
+            }
+        }),
+    );
+
+    let workspace = account
+        .workspaces()
+        .create("Client")
+        .idempotency_key("client-1")
+        .await
+        .unwrap();
+
+    let request = server.join().unwrap();
+    assert_eq!(
+        (request.method.as_str(), request.path.as_str()),
+        ("POST", "/v1/account/workspaces")
+    );
+    assert_eq!(request.json(), json!({ "name": "Client" }));
+    assert_eq!(request.header("idempotency-key"), Some("client-1"));
+    assert_eq!(
+        request.header("authorization"),
+        Some("Bearer abx_acct_123")
+    );
+    let keys = workspace.keys.unwrap();
+    assert_eq!(keys.live.key, "abx_live_secret");
+    assert_eq!(keys.test.mode, "test");
+}
+
+#[tokio::test]
+async fn account_workspaces_create_replay_has_no_keys() {
+    let (account, server) = serve_account(
+        201,
+        json!({ "id": "ws_2", "name": "Client", "live": false, "to_go_live": [] }),
+    );
+
+    let workspace = account
+        .workspaces()
+        .create("Client")
+        .idempotency_key("client-1")
+        .await
+        .unwrap();
+
+    server.join().unwrap();
+    assert_eq!(workspace.id, "ws_2");
+    assert!(workspace.keys.is_none());
+}
+
+#[tokio::test]
+async fn account_connect_link_create() {
+    let (account, server) = serve_account(201, link_json());
+
+    let link = account
+        .connect_link()
+        .create(
+            "ws_1",
+            ConnectLinkParams {
+                language: Some("ru".into()),
+                ..Default::default()
+            },
+        )
+        .idempotency_key("k1")
+        .await
+        .unwrap();
+
+    let request = server.join().unwrap();
+    assert_eq!(
+        (request.method.as_str(), request.path.as_str()),
+        ("POST", "/v1/account/workspaces/ws_1/connect_link")
+    );
+    assert_eq!(request.json(), json!({ "language": "ru" }));
+    assert_eq!(request.header("idempotency-key"), Some("k1"));
+    assert_eq!(link.url, "https://airboxhq.dev/connect/abc");
+}
+
+#[tokio::test]
+async fn account_connect_link_get() {
+    let (account, server) = serve_account(200, link_json());
+
+    let link = account.connect_link().get("ws_1").await.unwrap();
+
+    let request = server.join().unwrap();
+    assert_eq!(
+        (request.method.as_str(), request.path.as_str()),
+        ("GET", "/v1/account/workspaces/ws_1/connect_link")
+    );
+    assert_eq!(link.connected_channels, vec!["whatsapp".to_string()]);
+}
+
+#[tokio::test]
+async fn account_connect_link_revoke_answers_with_nothing() {
+    let (base, server) = serve(204, "application/json", Vec::new());
+    let account = AirboxAccount::with_base_url("abx_acct_123", base);
+
+    account.connect_link().revoke("ws_1").await.unwrap();
+
+    let request = server.join().unwrap();
+    assert_eq!(
+        (request.method.as_str(), request.path.as_str()),
+        ("DELETE", "/v1/account/workspaces/ws_1/connect_link")
+    );
+}
+
+#[tokio::test]
+async fn an_account_key_required_error_carries_its_code() {
+    let (account, server) = serve_account(
+        403,
+        json!({ "error": { "code": "account_key_required", "message": "Use an account key.", "request_id": "req_a" } }),
+    );
+
+    let error = account.get().await.unwrap_err();
+
+    server.join().unwrap();
+    assert!(
+        matches!(error, Error::Api { status: 403, ref code, .. } if code == "account_key_required")
+    );
+}
+
+#[test]
+#[should_panic(expected = "Use Airbox for a workspace key")]
+fn the_account_client_refuses_a_live_key() {
+    let _ = AirboxAccount::new("abx_live_secret");
+}
+
+#[test]
+#[should_panic(expected = "Use Airbox for a workspace key")]
+fn the_account_client_refuses_a_test_key() {
+    let _ = AirboxAccount::new("abx_test_secret");
+}
+
+#[test]
+#[should_panic(expected = "An account key is required.")]
+fn the_account_client_refuses_a_missing_key() {
+    let _ = AirboxAccount::new("");
 }

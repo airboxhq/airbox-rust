@@ -23,19 +23,24 @@
 //! ```
 
 use std::future::{Future, IntoFuture};
+use std::marker::PhantomData;
 use std::pin::Pin;
 
 use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 
+pub mod account;
 pub mod models;
 pub mod webhooks;
 
+pub use account::AirboxAccount;
+
 use models::{
-    Buttons, Channel, Consent, Contact, ContactPage, ConversationPage, Edit, Inbound,
-    InboundMessage, List, ListContacts, ListMessages, Location, Media, Reaction, SendAudio,
-    SendButtons, SendDocument, SendImage, SendList, SendLocation, SendMessage, SendTemplate,
-    SendText, SendVideo, SendVoice, Template, TestEdit, TestReaction, Upload,
+    Buttons, Channel, ConnectLink, ConnectLinkParams, Consent, Contact, ContactPage,
+    ConversationPage, CurrentWorkspace, Edit, Inbound, InboundMessage, List, ListContacts,
+    ListMessages, Location, Media, Reaction, SendAudio, SendButtons, SendDocument, SendImage,
+    SendList, SendLocation, SendMessage, SendTemplate, SendText, SendVideo, SendVoice, Template,
+    TestEdit, TestReaction, Upload,
 };
 
 /// The production API. `AIRBOX_BASE_URL` in the environment points the client elsewhere.
@@ -60,6 +65,10 @@ enum Payload {
 
 impl Airbox {
     /// A client for your API key. A test key sends to the simulator, a live key to your connected channels.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the key is an account key (`abx_acct_`). Use `AirboxAccount` for an account key.
     pub fn new(api_key: impl Into<String>) -> Self {
         let base_url =
             std::env::var("AIRBOX_BASE_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.to_string());
@@ -68,20 +77,39 @@ impl Airbox {
     }
 
     /// A client for another API address, such as a staging one.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the key is an account key (`abx_acct_`). Use `AirboxAccount` for an account key.
     pub fn with_base_url(api_key: impl Into<String>, base_url: impl Into<String>) -> Self {
         Self::with_http_client(api_key, base_url, reqwest::Client::new())
     }
 
     /// A client on your own `reqwest::Client`, for custom timeouts, proxies or certificates.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the key is an account key (`abx_acct_`). Use `AirboxAccount` for an account key.
     pub fn with_http_client(
         api_key: impl Into<String>,
         base_url: impl Into<String>,
         http: reqwest::Client,
     ) -> Self {
+        let api_key = api_key.into();
+
+        assert!(
+            !api_key.starts_with("abx_acct_"),
+            "This is an account key (abx_acct_). Use AirboxAccount for an account key, and Airbox for a workspace key."
+        );
+
+        Self::from_parts(api_key, base_url.into(), http)
+    }
+
+    pub(crate) fn from_parts(api_key: String, base_url: String, http: reqwest::Client) -> Self {
         Self {
             http,
-            api_key: api_key.into(),
-            base_url: base_url.into().trim_end_matches('/').to_string(),
+            api_key,
+            base_url: base_url.trim_end_matches('/').to_string(),
         }
     }
 
@@ -113,6 +141,16 @@ impl Airbox {
     /// Test: write to your workspace as a customer. Only a test key may call it.
     pub fn test(&self) -> TestCalls<'_> {
         TestCalls { client: self }
+    }
+
+    /// Connect link: the page where a client connects its WhatsApp number and Instagram account. A live key only.
+    pub fn connect_link(&self) -> ConnectLinkCalls<'_> {
+        ConnectLinkCalls { client: self }
+    }
+
+    /// Workspace: the workspace this key belongs to, and what is left to go live.
+    pub fn workspace(&self) -> WorkspaceCalls<'_> {
+        WorkspaceCalls { client: self }
     }
 
     /// Webhooks: verify the events Airbox sends to your webhook address. It needs no API key, see `webhooks::verify`.
@@ -174,7 +212,7 @@ impl Airbox {
         })
     }
 
-    async fn request(
+    pub(crate) async fn request(
         &self,
         method: reqwest::Method,
         path: &str,
@@ -194,13 +232,24 @@ impl Airbox {
     }
 
     /// Like `request`, with the answer read into a typed model. Unknown keys are ignored.
-    async fn request_as<T: DeserializeOwned + Default>(
+    pub(crate) async fn request_as<T: DeserializeOwned + Default>(
         &self,
         method: reqwest::Method,
         path: &str,
         body: Option<Value>,
     ) -> Result<T, Error> {
-        let data = self.request(method, path, body, None).await?;
+        self.request_as_keyed(method, path, body, None).await
+    }
+
+    /// Like `request_as`, with an idempotency key when one is given.
+    pub(crate) async fn request_as_keyed<T: DeserializeOwned + Default>(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+        idempotency_key: Option<&str>,
+    ) -> Result<T, Error> {
+        let data = self.request(method, path, body, idempotency_key).await?;
 
         Ok(serde_json::from_value(data).unwrap_or_default())
     }
@@ -213,7 +262,7 @@ fn or_default(value: Option<String>, fallback: &str) -> String {
 }
 
 /// A path segment with everything but unreserved characters escaped, so `+77011234567` becomes `%2B77011234567`.
-fn encode_segment(value: &str) -> String {
+pub(crate) fn encode_segment(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
 
     for byte in value.bytes() {
@@ -248,7 +297,7 @@ fn query_string(pairs: &[(&str, Option<String>)]) -> String {
 }
 
 /// The content of an image, video, audio or voice message: a link or an uploaded file's id.
-fn to_value<T: serde::Serialize>(content: &T) -> Value {
+pub(crate) fn to_value<T: serde::Serialize>(content: &T) -> Value {
     serde_json::to_value(content).unwrap_or(Value::Null)
 }
 
@@ -424,6 +473,99 @@ impl<'a> IntoFuture for SendRequest<'a> {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(self.run())
+    }
+}
+
+/// A call that takes an idempotency key, waiting to be awaited. Add the key first, or await it as it is.
+pub struct IdempotentRequest<'a, T> {
+    client: &'a Airbox,
+    path: String,
+    body: Value,
+    idempotency_key: Option<String>,
+    answer: PhantomData<fn() -> T>,
+}
+
+impl<'a, T> IdempotentRequest<'a, T> {
+    pub(crate) fn new(client: &'a Airbox, path: String, body: Value) -> Self {
+        Self {
+            client,
+            path,
+            body,
+            idempotency_key: None,
+            answer: PhantomData,
+        }
+    }
+
+    /// The same key with the same body never makes the call twice.
+    pub fn idempotency_key(mut self, key: impl Into<String>) -> Self {
+        self.idempotency_key = Some(key.into());
+        self
+    }
+}
+
+impl<'a, T> IntoFuture for IdempotentRequest<'a, T>
+where
+    T: DeserializeOwned + Default + Send + 'a,
+{
+    type Output = Result<T, Error>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            self.client
+                .request_as_keyed::<T>(
+                    reqwest::Method::POST,
+                    &self.path,
+                    Some(self.body),
+                    self.idempotency_key.as_deref(),
+                )
+                .await
+        })
+    }
+}
+
+/// Connect link: one page where your client connects its WhatsApp number and Instagram account, and signs in at
+/// Meta, never at Airbox. A live key only.
+pub struct ConnectLinkCalls<'a> {
+    client: &'a Airbox,
+}
+
+impl<'a> ConnectLinkCalls<'a> {
+    /// Makes the link and replaces the open one. It works for 7 days, once for each channel, and `channel.updated`
+    /// says when a channel connects. A test key gets the `live_key_required` error. Await it, or add an idempotency
+    /// key first: the same key with the same body within 24 hours returns the first link.
+    pub fn create(self, params: ConnectLinkParams) -> IdempotentRequest<'a, ConnectLink> {
+        IdempotentRequest::new(self.client, "/connect_link".to_string(), to_value(&params))
+    }
+
+    /// The open link.
+    pub async fn get(&self) -> Result<ConnectLink, Error> {
+        self.client
+            .request_as(reqwest::Method::GET, "/connect_link", None)
+            .await
+    }
+
+    /// Closes the open link. The API answers with nothing.
+    pub async fn revoke(&self) -> Result<(), Error> {
+        self.client
+            .request(reqwest::Method::DELETE, "/connect_link", None, None)
+            .await?;
+
+        Ok(())
+    }
+}
+
+/// Workspace: the workspace this key belongs to.
+pub struct WorkspaceCalls<'a> {
+    client: &'a Airbox,
+}
+
+impl WorkspaceCalls<'_> {
+    /// The workspace's id and name, who claims it, whether it is live, and the steps left to go live.
+    pub async fn get(&self) -> Result<CurrentWorkspace, Error> {
+        self.client
+            .request_as(reqwest::Method::GET, "/workspace", None)
+            .await
     }
 }
 

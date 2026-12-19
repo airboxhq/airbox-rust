@@ -140,6 +140,88 @@ for channel in client.channels().list().await? {
 }
 ```
 
+## Workspace
+
+```rust
+let workspace = client.workspace().get().await?;
+println!("{} live: {}", workspace.workspace.name, workspace.live);
+
+for step in &workspace.to_go_live {
+    println!("{} by {}: {}", step.step, step.by, if step.done { "done" } else { "open" });
+}
+```
+
+`get` returns `workspace` (`id` and `name`), `claim_by`, `live` and `to_go_live`, the steps left to go live.
+
+## Connect link
+
+One page where your client connects its WhatsApp number and Instagram account, and signs in at Meta, never at Airbox.
+
+```rust
+let link = client
+    .connect_link()
+    .create(ConnectLinkParams {
+        language: Some("en".into()),
+        phone: Some(ConnectLinkPhone {
+            display_name: Some("Takhet".into()),
+            category: Some("RETAIL".into()),
+            description: Some("Home goods".into()),
+        }),
+        ..Default::default()
+    })
+    .idempotency_key("client-1042")
+    .await?;
+
+println!("{} until {}", link.url, link.expires_at);
+
+let link = client.connect_link().get().await?;
+println!("{:?}", link.connected_channels);
+
+client.connect_link().revoke().await?;
+```
+
+`create` takes the body of `POST /v1/connect_link` and replaces the open link. It needs a live key, a test key gets the `live_key_required` error. The link works for 7 days, once for each channel, and `channel.updated` tells you when a channel connects. `phone` takes `display_name`, `category` and `description` together. The same idempotency key with the same body within 24 hours returns the first link. `revoke` answers with nothing.
+
+## Account key
+
+An account key (`abx_acct_`) works on the account's workspaces instead of on one workspace. Use `AirboxAccount` for it. `Airbox` panics on an account key, and `AirboxAccount` panics on a workspace key or an empty key, so a wrong key stops at start-up with a message that names the right client.
+
+```rust
+use airboxhq::AirboxAccount;
+
+let account = AirboxAccount::new(std::env::var("AIRBOX_ACCOUNT_KEY")?);
+
+let info = account.get().await?;
+println!("{}: {} workspaces", info.name, info.workspaces);
+
+let workspace = account
+    .workspaces()
+    .create("Takhet")
+    .idempotency_key("client-1042")
+    .await?;
+if let Some(keys) = &workspace.keys {
+    println!("{} {}", keys.live.key, keys.test.key);
+}
+
+for item in account.workspaces().list().await? {
+    println!("{} {}", item.id, item.name);
+}
+
+let detail = account.workspaces().get(&workspace.id).await?;
+println!("{}", detail.channels.len());
+
+let link = account
+    .connect_link()
+    .create(&workspace.id, ConnectLinkParams::default())
+    .await?;
+account.connect_link().get(&workspace.id).await?;
+account.connect_link().revoke(&workspace.id).await?;
+```
+
+`workspaces().create` returns `keys`, a `live` and a `test` key, and only once. `keys` is `None` in an idempotent replay of the same call, so save the keys from the first answer. `list` returns the workspaces, each with `id`, `name`, `live` and `to_go_live`, and `get` adds its `channels`. The connect link calls take the workspace id first and are otherwise the ones above. `AirboxAccount::with_base_url` and `with_http_client` work as they do for `Airbox`, and `AIRBOX_BASE_URL` points it at another API address.
+
+A call made with the wrong kind of key gets a 403 with the code `account_key_required` or `workspace_key_required`, in `Error::Api { code, .. }`.
+
 ## Test
 
 ```rust

@@ -735,3 +735,178 @@ pub struct ConversationPage {
     pub data: Vec<ConversationMessage>,
     pub has_more: bool,
 }
+
+/// The new number's profile for a connect link. Meta takes `display_name`, `category` and `description` together, so
+/// send all three or none.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct ConnectLinkPhone {
+    /// The number's name in WhatsApp, up to 75 characters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// One of `APPAREL`, `AUTO`, `BEAUTY`, `EDU`, `ENTERTAIN`, `EVENT_PLAN`, `FINANCE`, `GOVT`, `GROCERY`, `HEALTH`,
+    /// `HOTEL`, `NONPROFIT`, `OTHER`, `PROF_SERVICES`, `RESTAURANT`, `RETAIL` or `TRAVEL`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    /// What the business does, up to 512 characters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// The business details Meta's signup fills in for the client.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct ConnectLinkBusiness {
+    /// The Meta business portfolio's id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The business's name, up to 75 characters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The business's e-mail, up to 128 characters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// The business's website, up to 256 characters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub website: Option<String>,
+    /// A country code such as `KZ`, or `auto`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
+    /// The business's phone, up to 32 characters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone: Option<String>,
+}
+
+/// The body of `POST /v1/connect_link`. Everything is optional.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct ConnectLinkParams {
+    /// The page's language, `ru` or `en`. The workspace owner's language when left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone: Option<ConnectLinkPhone>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub business: Option<ConnectLinkBusiness>,
+}
+
+/// A connect link: the page to send your client to. It works for 7 days, once for each channel.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ConnectLink {
+    pub url: String,
+    pub expires_at: String,
+    /// The channels the client has connected through it so far: `whatsapp` and `instagram`.
+    pub connected_channels: Vec<String>,
+    pub created_at: String,
+}
+
+/// One step to go live.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct GoLiveStep {
+    /// One of `claim`, `webhook`, `live_key`, `channel`, `first_message` or `payment`.
+    pub step: String,
+    /// Who does it: `agent` or `person`.
+    pub by: String,
+    pub done: bool,
+    pub title: String,
+    pub description: String,
+    /// The page of the docs about it.
+    pub page: String,
+    /// Where a person does it, `None` when there is no such page.
+    pub url: Option<String>,
+    /// The API call that does it, `None` when there is none.
+    pub endpoint: Option<String>,
+}
+
+/// A workspace's id and name.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct WorkspaceRef {
+    pub id: String,
+    pub name: String,
+}
+
+/// The workspace of the key, from `GET /v1/workspace`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct CurrentWorkspace {
+    pub workspace: WorkspaceRef,
+    /// Who claims the workspace, `None` when nobody has to.
+    pub claim_by: Option<String>,
+    pub live: bool,
+    /// The steps to go live, done or not.
+    pub to_go_live: Vec<GoLiveStep>,
+}
+
+/// The account behind an account key.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Account {
+    pub id: String,
+    pub name: String,
+    pub created_at: String,
+    /// How many workspaces the account has.
+    pub workspaces: u64,
+    pub webhook: AccountWebhook,
+}
+
+/// The account's webhook. `url` is `None` when none is set.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct AccountWebhook {
+    pub url: Option<String>,
+    pub events: Vec<String>,
+}
+
+/// A workspace of the account, with its go-live steps.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct WorkspaceState {
+    pub id: String,
+    pub name: String,
+    pub live: bool,
+    pub to_go_live: Vec<GoLiveStep>,
+}
+
+/// A workspace of the account with its channels.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct WorkspaceDetail {
+    pub id: String,
+    pub name: String,
+    pub live: bool,
+    pub to_go_live: Vec<GoLiveStep>,
+    pub channels: Vec<Channel>,
+}
+
+/// A key made with a workspace. The secret is in `key`, shown once.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct NewWorkspaceKey {
+    pub id: String,
+    pub name: String,
+    /// `live` or `test`.
+    pub mode: String,
+    /// The secret, `abx_live_` or `abx_test_`. Save it, the API shows it once.
+    pub key: String,
+    pub created_at: String,
+}
+
+/// The two keys of a new workspace.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct NewWorkspaceKeys {
+    pub live: NewWorkspaceKey,
+    pub test: NewWorkspaceKey,
+}
+
+/// A workspace just made. `keys` holds its live and test key once, in the first answer, and is `None` in an
+/// idempotent replay of the call, so save them from the first answer.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct CreatedWorkspace {
+    pub id: String,
+    pub name: String,
+    pub live: bool,
+    pub to_go_live: Vec<GoLiveStep>,
+    pub keys: Option<NewWorkspaceKeys>,
+}
