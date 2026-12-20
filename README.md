@@ -301,6 +301,18 @@ match client.messages().get("0199c5e2-7b3a-7c51-9f0e-3a1d2b4c5e6f").await {
 }
 ```
 
+## Docs
+
+- [Quickstart](https://airboxhq.dev/docs/quickstart): a first message in minutes.
+- [Test mode](https://airboxhq.dev/docs/test-mode): try everything with a test key, no customer needed.
+- [This SDK's page](https://airboxhq.dev/docs/sdks/rust): every Rust call with its endpoint.
+- [Sending](https://airboxhq.dev/docs/sending), [templates](https://airboxhq.dev/docs/templates) and [media](https://airboxhq.dev/docs/media).
+- [Webhooks](https://airboxhq.dev/docs/webhooks): events, signatures and retries.
+- [Connecting a client](https://airboxhq.dev/docs/connecting): connect links and the account key for your clients' workspaces.
+- [Workspaces](https://airboxhq.dev/docs/workspaces) and [going live](https://airboxhq.dev/docs/going-live).
+- [Errors and retries](https://airboxhq.dev/docs/errors-retries).
+- [The whole API in one file](https://airboxhq.dev/llms-full.txt) for a coding agent.
+
 ## License
 
 MIT
