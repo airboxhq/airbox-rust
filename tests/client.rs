@@ -95,7 +95,7 @@ fn serve_json(status: u16, body: Value) -> (Airbox, JoinHandle<Captured>) {
 
 fn assert_common(request: &Captured) {
     assert_eq!(request.header("authorization"), Some("Bearer ak_test_123"));
-    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.10.0"));
+    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.11.0"));
 }
 
 #[tokio::test]
@@ -1491,11 +1491,31 @@ async fn account_get() {
         request.header("authorization"),
         Some("Bearer abx_acct_123")
     );
-    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.10.0"));
+    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.11.0"));
     assert_eq!(info.name, "Agency");
     assert_eq!(info.workspaces, 2);
     assert_eq!(info.webhook.url, None);
     assert_eq!(info.webhook.events, vec!["message.received".to_string()]);
+    assert!(info.balance.is_none());
+}
+
+#[tokio::test]
+async fn account_get_reads_the_balance_when_there_is_one() {
+    let (account, server) = serve_account(
+        200,
+        json!({
+            "id": "acc_1", "name": "Agency", "created_at": "2026-12-01T10:00:00Z", "workspaces": 2,
+            "webhook": { "url": null, "events": [] },
+            "balance": { "amount": 1250000, "currency": "KZT" }
+        }),
+    );
+
+    let info = account.get().await.unwrap();
+
+    server.join().unwrap();
+    let balance = info.balance.unwrap();
+    assert_eq!(balance.amount, 1250000);
+    assert_eq!(balance.currency, "KZT");
 }
 
 #[tokio::test]

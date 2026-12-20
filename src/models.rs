@@ -847,6 +847,16 @@ pub struct Account {
     /// How many workspaces the account has.
     pub workspaces: u64,
     pub webhook: AccountWebhook,
+    /// The wallet balance. `None` while the wallet is off.
+    pub balance: Option<AccountBalance>,
+}
+
+/// The wallet balance of an account. `amount` is in the currency's minor units.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct AccountBalance {
+    pub amount: i64,
+    pub currency: String,
 }
 
 /// The account's webhook. `url` is `None` when none is set.

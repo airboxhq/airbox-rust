@@ -193,6 +193,9 @@ let account = AirboxAccount::new(std::env::var("AIRBOX_ACCOUNT_KEY")?);
 
 let info = account.get().await?;
 println!("{}: {} workspaces", info.name, info.workspaces);
+if let Some(balance) = &info.balance {
+    println!("{} {}", balance.amount, balance.currency);
+}
 
 let workspace = account
     .workspaces()
@@ -219,6 +222,8 @@ account.connect_link().revoke(&workspace.id).await?;
 ```
 
 `workspaces().create` returns `keys`, a `live` and a `test` key, and only once. `keys` is `None` in an idempotent replay of the same call, so save the keys from the first answer. `list` returns the workspaces, each with `id`, `name`, `live` and `to_go_live`, and `get` adds its `channels`. The connect link calls take the workspace id first and are otherwise the ones above. `AirboxAccount::with_base_url` and `with_http_client` work as they do for `Airbox`, and `AIRBOX_BASE_URL` points it at another API address.
+
+`balance` is the wallet balance, `amount` in the currency's minor units and `currency` such as `"KZT"`. It is `None` while the wallet is off.
 
 A call made with the wrong kind of key gets a 403 with the code `account_key_required` or `workspace_key_required`, in `Error::Api { code, .. }`.
 
