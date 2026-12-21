@@ -403,7 +403,7 @@ pub struct InboundMessage {
     /// A WhatsApp customer's user ID from Meta, which `to` takes in place of a number. `None` on other channels and when
     /// Meta sent none.
     pub user_id: Option<String>,
-    /// The customer's WhatsApp username, `None` when they have none.
+    /// The customer's username without the @, `None` when they have none.
     pub username: Option<String>,
     #[serde(deserialize_with = "null_as_default")]
     pub name: String,
@@ -535,7 +535,7 @@ pub struct Message {
     pub to: Option<String>,
     /// The customer's WhatsApp user ID from Meta, `None` on other channels and when Meta sent none.
     pub user_id: Option<String>,
-    /// The customer's WhatsApp username, `None` when they have none.
+    /// The customer's username without the @, `None` when they have none.
     pub username: Option<String>,
     pub contact_id: Option<String>,
     pub channel: String,
@@ -679,7 +679,7 @@ pub struct Contact {
     pub phone: Option<String>,
     /// Their WhatsApp user ID from Meta, which `to` takes in place of a number. `None` when Meta sent none.
     pub user_id: Option<String>,
-    /// Their WhatsApp username, `None` when they have none.
+    /// Their username without the @, `None` when they have none.
     pub username: Option<String>,
     pub instagram_id: Option<String>,
     /// The channel the customer last wrote on: `whatsapp`, `instagram` or `simulator`.
