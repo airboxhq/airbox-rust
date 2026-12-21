@@ -619,6 +619,24 @@ pub struct ChannelHealth {
     pub reasons: Vec<ChannelHealthReason>,
     pub name_status: Option<String>,
     pub checked_at: Option<String>,
+    /// The month's free replies, `None` until Meta has sent the month's figures.
+    pub free_replies: Option<ChannelFreeReplies>,
+}
+
+/// A WhatsApp number's free replies for the month, as Meta counted them.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ChannelFreeReplies {
+    /// The replies the number has sent this month, as Meta counted them at `as_of`.
+    pub used: u64,
+    /// The replies a month Meta lets through free for each number.
+    pub limit: u64,
+    /// The month counted, `YYYY-MM`.
+    pub month: String,
+    /// The day (`YYYY-MM-DD`) the free replies run out at the pace of the last 7 full days. `None` when they last the month, are gone already or there is no pace to go by.
+    pub runs_out_on: Option<String>,
+    /// When Meta's figures were last fetched. Replies since then are not counted.
+    pub as_of: Option<String>,
 }
 
 /// One reason a number sends with limits or not at all.
@@ -629,7 +647,7 @@ pub struct ChannelHealthReason {
     pub part: String,
     /// `limited` or `blocked`.
     pub status: String,
-    /// `payment_failed` or `display_name_not_approved` when Airbox knows it. More may come.
+    /// `payment_failed`, `display_name_not_approved` or `business_not_verified` when Airbox knows it. More may come.
     pub cause: Option<String>,
 }
 

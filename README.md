@@ -134,6 +134,8 @@ Record consent only when the customer really gave it.
 
 ## Channels
 
+On a WhatsApp number, `health.free_replies` holds the month's free replies: `used`, `limit`, `month`, `runs_out_on` and `as_of`. It is `None` until Meta has sent the month's figures.
+
 ```rust
 for channel in client.channels().list().await? {
     println!("{} is {}", channel.channel, channel.status);

@@ -95,7 +95,7 @@ fn serve_json(status: u16, body: Value) -> (Airbox, JoinHandle<Captured>) {
 
 fn assert_common(request: &Captured) {
     assert_eq!(request.header("authorization"), Some("Bearer ak_test_123"));
-    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.11.0"));
+    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.12.0"));
 }
 
 #[tokio::test]
@@ -1055,6 +1055,25 @@ async fn contacts_list_messages_after_and_no_params() {
 }
 
 #[tokio::test]
+async fn channels_list_health_has_no_free_replies_until_meta_sends_them() {
+    let (client, server) = serve_json(
+        200,
+        json!({ "data": [
+            { "channel": "whatsapp", "status": "connected", "health": { "status": "limited", "reasons": [{ "part": "business", "status": "limited", "cause": "business_not_verified" }], "name_status": "approved", "checked_at": "2026-12-08T10:00:00+05:00", "free_replies": null } },
+            { "channel": "whatsapp", "status": "connected", "health": { "status": "available", "reasons": [] } }
+        ] }),
+    );
+
+    let channels = client.channels().list().await.unwrap();
+    server.join().unwrap();
+
+    let first = channels[0].health.as_ref().unwrap();
+    assert!(first.free_replies.is_none());
+    assert_eq!(first.reasons[0].cause.as_deref(), Some("business_not_verified"));
+    assert!(channels[1].health.as_ref().unwrap().free_replies.is_none());
+}
+
+#[tokio::test]
 async fn channels_list() {
     let (client, server) = serve_json(
         200,
@@ -1070,7 +1089,8 @@ async fn channels_list() {
                         { "part": "account", "status": "blocked", "cause": "payment_failed" },
                         { "part": "business", "status": "limited", "cause": null }
                     ],
-                    "name_status": "approved", "checked_at": "2026-12-08T10:00:00+05:00"
+                    "name_status": "approved", "checked_at": "2026-12-08T10:00:00+05:00",
+                    "free_replies": { "used": 812, "limit": 1000, "month": "2026-12", "runs_out_on": "2026-12-27", "as_of": "2026-12-21T08:00:00+05:00" }
                 },
                 "rules": { "free_text_window_hours": 24, "templates": true, "receipts": ["delivered", "read"] },
                 "alerts": [], "whatsapp": { "shared_with_phone_app": false }
@@ -1119,6 +1139,11 @@ async fn channels_list() {
     assert_eq!(health.reasons[1].status, "limited");
     assert_eq!(health.reasons[1].cause, None);
     assert_eq!(health.name_status.as_deref(), Some("approved"));
+    let free = health.free_replies.as_ref().unwrap();
+    assert_eq!((free.used, free.limit), (812, 1000));
+    assert_eq!(free.month, "2026-12");
+    assert_eq!(free.runs_out_on.as_deref(), Some("2026-12-27"));
+    assert_eq!(free.as_of.as_deref(), Some("2026-12-21T08:00:00+05:00"));
     assert!(channels[1].health.is_none());
     assert_eq!(channels[0].disconnect_reason, None);
     assert_eq!(
@@ -1491,7 +1516,7 @@ async fn account_get() {
         request.header("authorization"),
         Some("Bearer abx_acct_123")
     );
-    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.11.0"));
+    assert_eq!(request.header("user-agent"), Some("airbox-rust/0.12.0"));
     assert_eq!(info.name, "Agency");
     assert_eq!(info.workspaces, 2);
     assert_eq!(info.webhook.url, None);
